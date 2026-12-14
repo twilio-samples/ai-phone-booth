@@ -3,6 +3,7 @@ import {
   LANGUAGE_NAMES,
   SUPPORTED_LANGUAGES,
   isLanguage,
+  conversationLanguageNote,
   languageSwitchHtml,
   makeTranslator,
   menuSummary,
@@ -169,5 +170,19 @@ describe("languageSwitchHtml", () => {
     expect(html).toContain("🇬🇧 English</option>");
     expect(html.match(/selected/g)).toHaveLength(1);
     expect(html).not.toContain("Español");
+  });
+});
+
+describe("conversationLanguageNote", () => {
+  it("names the language the guest chose, in English, for every language", () => {
+    for (const language of SUPPORTED_LANGUAGES) {
+      expect(conversationLanguageNote(language)).toContain(`chose ${LANGUAGE_NAMES[language]} `);
+    }
+  });
+
+  it("keeps short replies in that language and allows switching only for a clear change", () => {
+    const note = conversationLanguageNote("es");
+    expect(note).toContain("short replies");
+    expect(note).toContain("clearly speak another language");
   });
 });

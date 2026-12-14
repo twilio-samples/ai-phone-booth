@@ -121,12 +121,26 @@ export function menuSummary(t: Translator, names: readonly string[]): string {
   return names.slice(0, 5).join(", ") + (names.length > 5 ? ` ${t("menu.andMore")}` : "");
 }
 
+// ─── language of the call ─────────────────────────────────────────────────────
+
+/**
+ * A paragraph for the system prompt, so the model answers in the language the
+ * guest picked (the welcome greeting is already spoken in it). Without it, a
+ * short reply such as "Espresso" would be answered in English.
+ */
+export function conversationLanguageNote(language: Language): string {
+  const name = LANGUAGE_NAMES[language];
+  return `LANGUAGE: The guest chose ${name} on the booth screen, and your welcome greeting was spoken in ${name}. ` +
+    `Speak ${name} with them, including after short replies such as a drink name. ` +
+    `Switch only if they clearly speak another language. Menu item names stay as listed.`;
+}
+
 // ─── language switch ──────────────────────────────────────────────────────────
 
 /**
- * The start page's language switch: one link per enabled language, each a
- * a dropdown that navigates to /start?lang=… so the page is rendered in that language.
- * Empty when fewer than two languages are enabled.
+ * The start page's language switch: a dropdown with one option per enabled
+ * language, which navigates to /start?lang=… so the page is rendered in that
+ * language. Empty when fewer than two languages are enabled.
  */
 export function languageSwitchHtml(current: Language, enabled: readonly Language[], label: string): string {
   if (enabled.length < 2) return "";

@@ -10,10 +10,10 @@ import type {
   ConversationSession,
   TACMemoryResponse,
 } from "twilio-agent-connect";
-import { updateCallTracker } from "./sync.ts";
+import { getSyncItem, updateCallTracker, type CallTrackerItem } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
 import { parseMenuItems } from "./menu.ts";
-import { welcomeGreeting, type Language } from "./i18n/index.ts";
+import { conversationLanguageNote, isLanguage, welcomeGreeting, type Language } from "./i18n/index.ts";
 
 // Fail fast if critical env vars contain invalid characters (e.g. newline from missing closing quote)
 for (const key of ["OPENAI_API_KEY", "TWILIO_API_KEY", "TWILIO_API_SECRET", "TWILIO_ACCOUNT_SID"]) {
@@ -297,6 +297,8 @@ interface ConversationState {
   getCallSid: () => string | undefined;
   pendingEndCall: boolean;
   orderSubmitted: boolean;
+  // The language the guest picked, read from the call tracker on the first message.
+  language?: Language;
 }
 
 const sessions = new Map<string, ConversationState>();
@@ -556,25 +558,44 @@ function extractMemoryLists(
   return { observations, summaries };
 }
 
-export function handleMessage(
+// The language the guest picked on the start page, stored on the call's tracker
+// item. Falls back to the default language if the call has none.
+async function guestLanguage(callSid: string | undefined): Promise<Language> {
+  const fallback = resolvedConfig.languages[0];
+  if (!callSid) return fallback;
+  try {
+    const item = await getSyncItem(callSid).fetch();
+    const stored = (item.data as CallTrackerItem).language;
+    return isLanguage(stored) ? stored : fallback;
+  } catch (err) {
+    console.error(`[${callSid}] reading the call language failed:`, err);
+    return fallback;
+  }
+}
+
+export async function* handleMessage(
   convId: string,
   message: string,
   memory: TACMemoryResponse | undefined,
   session: ConversationSession,
   getCallSid: () => string | undefined,
 ): AsyncGenerator<string> {
-  const systemPrompt = MemoryPromptBuilder.compose(
-    SYSTEM_INSTRUCTIONS,
-    memory,
-    session,
-  );
-
   let state = sessions.get(convId);
+  const language = state?.language ?? await guestLanguage(getCallSid());
+  state = sessions.get(convId); // the session may have been created while we waited
+
+  // Only tell the model which language to speak when guests can pick one.
+  const instructions = resolvedConfig.languages.length > 1
+    ? `${SYSTEM_INSTRUCTIONS}\n\n${conversationLanguageNote(language)}`
+    : SYSTEM_INSTRUCTIONS;
+  const systemPrompt = MemoryPromptBuilder.compose(instructions, memory, session);
+
   if (!state) {
     state = createSession(convId, getCallSid, systemPrompt);
   } else if (state.input.length === 0) {
     state.input.push({ role: "system", content: systemPrompt });
   }
+  state.language = language;
 
   const sid = state.getCallSid();
   if (sid) {
@@ -609,7 +630,7 @@ export function handleMessage(
   });
 
   dispatchNext(convId, state);
-  return drainStream(ctrl);
+  yield* drainStream(ctrl);
 }
 
 export function clearConversation(convId: string): void {

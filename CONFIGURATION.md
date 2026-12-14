@@ -51,12 +51,13 @@ Macarena(Strawberry, Pineapple, Apple, Passion Fruit, Goji, Vanilla),La Isla Bon
 
 `LANGUAGES` is a comma-separated list of the languages guests can choose between, default first (e.g. `LANGUAGES=de,en`). Supported: `en`, `de`, `es`, `fr`. It defaults to `en`, and `/admin` can change it at runtime (tick the languages, pick the default).
 
-With more than one language enabled, the start page shows a language switch. The choice is passed along for the whole visit (`?lang=` on the start, call and summary pages) and does two things:
+With more than one language enabled, the start page shows a language switch. The choice is passed along for the whole visit (`?lang=` on the start, call and summary pages) and does three things:
 
 - **The pages** render in that language (the persona and venue names and the menu stay as they are).
 - **The call's welcome message** is spoken in it. The call is placed with a TwiML URL of `/twiml-localized?lang=<code>`, a route that builds the ConversationRelay TwiML with that language's greeting. It mirrors TAC's own `/twiml` route, including the Twilio signature check, and retries reuse the same URL.
+- **Olivia's replies** follow it. The language is stored on the call's Sync item, and on the first message Olivia's system prompt gets a line telling her to speak it (so a short reply like "Espresso" is not answered in English). She switches only if the guest clearly speaks another language. With a single language enabled the prompt is unchanged.
 
-What it does *not* do: Olivia is not told which language to speak. After the greeting she answers in whatever language she hears (speech recognition is `multi`), and the summary text comes from Conversation Intelligence as it writes it. Each guest starts again in the default language; nothing is remembered between visits.
+What it does *not* do: the summary text comes from Conversation Intelligence as it writes it, and the venue, persona and menu names are not translated. Each guest starts again in the default language; nothing is remembered between visits.
 
 The strings live in [`i18n/`](i18n), one file per language, all typed against `i18n/en.ts`. To add a language, create `i18n/<code>.ts` (the compiler lists every missing string) and add it to `SUPPORTED_LANGUAGES`, `LANGUAGE_NAMES` and `STRINGS` in `i18n/index.ts`. The translations are first drafts: have a native speaker review them before an event.
 
