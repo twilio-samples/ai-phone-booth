@@ -8,7 +8,7 @@ import { fileURLToPath } from "url";
 import { join, dirname } from "path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import twilio from "twilio";
-import { WELCOME_GREETING, drinkLabel, drinkIcon, venueLabel, roleLabel, menuNames } from "./agent.ts";
+import { welcomeGreetingFor, drinkLabel, drinkIcon, venueLabel, menuNames } from "./agent.ts";
 import { updateCallTracker, getSyncItem, SYNC_MAP_NAME, SYNC_ITEM_TTL, getBoothConfig, writeBoothConfig, readRetryEntry, writeRetryEntry, deleteRetryEntry, type CallTrackerItem, type CintelSummary } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
 import { mergeBoothConfig } from "./boothConfig.ts";
@@ -17,23 +17,41 @@ import { nextRetryDelayMs, shouldRetryCall } from "./callRetry.ts";
 import { escapeHtml } from "./html.ts";
 import { validateAdminConfig } from "./adminConfigValidation.ts";
 import { parseSipAddresses } from "./sipAddresses.ts";
+import {
+  LANGUAGE_NAMES, SUPPORTED_LANGUAGES, languageSwitchHtml, makeTranslator, menuSummary, resolveLanguage,
+  type Language, type StringKey, type Translator,
+} from "./i18n/index.ts";
+import { localizedTwimlUrl } from "./twiml.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-function serveTemplated(file: string, vars: Record<string, string>): string {
+// A JS string literal that is safe to drop into an inline <script>.
+function jsLiteral(s: string): string {
+  return JSON.stringify(s).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+/**
+ * Reads a page from public/ and fills in its %%VARS%%. With a translator, it
+ * also fills in the page's strings: %%t:key%% becomes the HTML-escaped text,
+ * %%j:key%% a JS string literal (for use inside <script>). Unknown keys throw.
+ */
+function serveTemplated(file: string, vars: Record<string, string>, t?: Translator): string {
   let html = readFileSync(join(__dirname, "public", file), "utf8");
   for (const [k, v] of Object.entries(vars)) html = html.replaceAll(`%%${k}%%`, v);
+  if (t) {
+    html = html.replace(/%%([tj]):([\w.]+)%%/g, (_, kind: string, key: string) =>
+      kind === "t" ? escapeHtml(t(key as StringKey)) : jsLiteral(t(key as StringKey)));
+  }
   return html;
 }
 
-function buildHeader(heroImage: string, roleLabel: string, venueLabel: string, rightSlot: string, linked = false): string {
+function buildHeader(heroImage: string, venueLabel: string, rightSlot: string, t: Translator, linked = false): string {
   return serveTemplated("_header.html", {
     HERO_IMAGE:        heroImage,
-    ROLE_LABEL:        roleLabel,
     VENUE_LABEL:       venueLabel,
     HEADER_RIGHT:      rightSlot,
     HEADER_LINK_START: linked ? `<a href="/start" style="display:flex;align-items:center;gap:14px;text-decoration:none;color:inherit;">` : "",
     HEADER_LINK_END:   linked ? `</a>` : "",
-  });
+  }, t);
 }
 
 // ─── types ────────────────────────────────────────────────────────────────────
@@ -145,39 +163,50 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
   // ── Clean HTML routes ─────────────────────────────────────────────────────
   app.get("/", (_, reply) => reply.redirect("/start"));
 
-  const heroImage     = heroImageForDrinkType(drinkLabel);
-  const drinkLabelCap = drinkLabel.charAt(0).toUpperCase() + drinkLabel.slice(1);
+  const heroImage = heroImageForDrinkType(drinkLabel);
 
-  app.get("/start", (_, reply) => {
+  // The pages render in the language in ?lang=, if it is enabled; otherwise in
+  // the default (first enabled) one. /start links to /call and /summary with
+  // the language, so a guest stays in theirs for the whole visit.
+  const enabledLanguages = resolvedConfig.languages;
+  const pageLanguage = (req: FastifyRequest): Language =>
+    resolveLanguage((req.query as { lang?: unknown } | undefined)?.lang, enabledLanguages);
+
+  app.get("/start", (req, reply) => {
+    const language = pageLanguage(req);
+    const t = makeTranslator(language, drinkLabel);
     const html = serveTemplated("start.html", {
+      LANG:            language,
+      LANG_SWITCH:     languageSwitchHtml(language, enabledLanguages, t("lang.label")),
       ATTRACT_MODE:    resolvedConfig.attractMode ? "true" : "false",
       ATTRACT_DEV:     process.env.ATTRACT_DEV  === "true" ? "true" : "false",
       ALLOW_PHONE_NUMBER_OVERRIDE: resolvedConfig.allowPhoneNumberOverride ? "true" : "false",
       VENUE_LABEL:     venueLabel,
-      DRINK_LABEL:     drinkLabel,
-      DRINK_LABEL_CAP: drinkLabelCap,
       DRINK_ICON:      drinkIcon,
-      ROLE_LABEL:      roleLabel,
-      MENU_SUMMARY:    escapeHtml(menuNames.slice(0, 5).join(", ") + (menuNames.length > 5 ? " and more" : "")),
+      MENU_SUMMARY:    escapeHtml(menuSummary(t, menuNames)),
       HERO_IMAGE:      heroImage,
-    });
+    }, t);
     reply.type("text/html").send(html);
   });
-  app.get("/call", (_, reply) => {
-    const header = buildHeader(heroImage, roleLabel, venueLabel,
-      `<div class="header-badge" id="callStatus"><div class="dot"></div><span>Connecting…</span></div>`);
+  app.get("/call", (req, reply) => {
+    const language = pageLanguage(req);
+    const t = makeTranslator(language, drinkLabel);
+    const header = buildHeader(heroImage, venueLabel,
+      `<div class="header-badge" id="callStatus"><div class="dot"></div><span>${escapeHtml(t("header.connecting"))}</span></div>`, t);
     const html = serveTemplated("call.html", {
+      LANG:            language,
       HEADER:          header,
       VENUE_LABEL:     venueLabel,
-      DRINK_LABEL_CAP: drinkLabelCap,
       HERO_IMAGE:      heroImage,
-    });
+    }, t);
     reply.type("text/html").send(html);
   });
-  app.get("/summary", (_, reply) => {
-    const header = buildHeader(heroImage, roleLabel, venueLabel,
-      `<div class="header-done">✓ Call complete</div>`, true);
-    const html = serveTemplated("summary.html", { HEADER: header, VENUE_LABEL: venueLabel });
+  app.get("/summary", (req, reply) => {
+    const language = pageLanguage(req);
+    const t = makeTranslator(language, drinkLabel);
+    const header = buildHeader(heroImage, venueLabel,
+      `<div class="header-done">${escapeHtml(t("header.complete"))}</div>`, t, true);
+    const html = serveTemplated("summary.html", { LANG: language, HEADER: header, VENUE_LABEL: venueLabel }, t);
     reply.type("text/html").send(html);
   });
 
@@ -221,6 +250,10 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
       : resolvedConfig.sipPhoneAddress;
     const from = process.env.TWILIO_PHONE_NUMBER!;
     const ngrokBase = getPublicBaseUrl(req);
+    // The language the guest picked on the start page: it sets the welcome
+    // greeting, via the TwiML URL (which retries reuse, so they keep it too).
+    const language = resolveLanguage(body.language, resolvedConfig.languages);
+    const twimlUrl = localizedTwimlUrl(ngrokBase, language);
 
     // 1. Place outbound call — callSid is the session identifier
     let callSid: string;
@@ -228,7 +261,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
       const call = await client.calls.create({
         to: sipAddress,
         from,
-        url: `${ngrokBase}/twiml`,
+        url: twimlUrl,
         timeout: CALL_TIMEOUT_SECONDS,
         statusCallback: `${ngrokBase}/api/callStatus`,
         statusCallbackMethod: "POST",
@@ -240,7 +273,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
         retryCount: 0,
         to: sipAddress,
         from,
-        twimlUrl: `${ngrokBase}/twiml`,
+        twimlUrl,
         statusCallbackUrl: `${ngrokBase}/api/callStatus`,
       });
     } catch (err) {
@@ -261,7 +294,8 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
           data: {
             status: "calling",
             tasks: { order_placed: false, drink_question_asked: false, twilio_question_asked: false },
-            history: [{ role: "ai", text: WELCOME_GREETING }],
+            history: [{ role: "ai", text: welcomeGreetingFor(language) }],
+            language,
           } satisfies CallTrackerItem,
         });
     } catch (err) {
@@ -377,18 +411,21 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
 
   // ── POST /api/attractCall (attract-mode: initiate call without user details) ─
   app.post("/api/attractCall", async (req, reply) => {
+    const body = req.body as Record<string, string> | undefined ?? {};
     const client = getTwilio();
     const sipAddress = resolvedConfig.sipPhoneAddress;
     const from = process.env.TWILIO_PHONE_NUMBER!;
     const ngrokBase = getPublicBaseUrl(req);
     const syncServiceSid = process.env.TWILIO_SYNC_SERVICE_SID!;
+    const language = resolveLanguage(body.language, resolvedConfig.languages);
+    const twimlUrl = localizedTwimlUrl(ngrokBase, language);
 
     let callSid: string;
     try {
       const call = await client.calls.create({
         to: sipAddress,
         from,
-        url: `${ngrokBase}/twiml`,
+        url: twimlUrl,
         timeout: CALL_TIMEOUT_SECONDS,
         statusCallback: `${ngrokBase}/api/callStatus`,
         statusCallbackMethod: "POST",
@@ -400,7 +437,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
         retryCount: 0,
         to: sipAddress,
         from,
-        twimlUrl: `${ngrokBase}/twiml`,
+        twimlUrl,
         statusCallbackUrl: `${ngrokBase}/api/callStatus`,
       });
     } catch (err) {
@@ -420,7 +457,8 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
           data: {
             status: "calling",
             tasks: { order_placed: false, drink_question_asked: false, twilio_question_asked: false },
-            history: [{ role: "ai", text: WELCOME_GREETING }],
+            history: [{ role: "ai", text: welcomeGreetingFor(language) }],
+            language,
           } satisfies CallTrackerItem,
         });
     } catch (err) {
@@ -519,7 +557,8 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
       console.error("[admin] Failed to count active calls:", err);
     }
 
-    return { config, activeCalls, sipPhoneAddresses };
+    const supportedLanguages = SUPPORTED_LANGUAGES.map((code) => ({ code, name: LANGUAGE_NAMES[code] }));
+    return { config, activeCalls, sipPhoneAddresses, supportedLanguages };
   });
 
   // ── POST /api/admin/terminateActiveCalls (hang up + mark failed) ──────────

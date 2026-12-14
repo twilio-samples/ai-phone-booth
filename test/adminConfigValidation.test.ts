@@ -11,6 +11,7 @@ const VALID_BODY = {
   eventDisplayName: "WeAreDevelopers World Congress",
   menuItems: "Espresso,Cortado",
   sipPhoneAddress: "sip:booth@example.com",
+  languages: ["en", "de"],
 };
 
 describe("validateAdminConfig", () => {
@@ -138,6 +139,7 @@ describe("validateAdminConfig", () => {
       "drinkType",
       "eventDisplayName",
       "eventName",
+      "languages",
       "menuItems",
       "sipPhoneAddress",
     ]);
@@ -149,5 +151,31 @@ describe("validateAdminConfig", () => {
     const result = validateAdminConfig({}, DEFAULT_OPTIONS);
     expect(result.config).toBeNull();
     expect(Object.keys(result.errors).length).toBeGreaterThan(0);
+  });
+
+  describe("languages", () => {
+    it("keeps the order, since the first language is the default", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, languages: ["fr", "en"] }, DEFAULT_OPTIONS);
+      expect(result.errors).toEqual({});
+      expect(result.config?.languages).toEqual(["fr", "en"]);
+    });
+
+    it("requires at least one language", () => {
+      for (const languages of [[], undefined, "en", null]) {
+        const result = validateAdminConfig({ ...VALID_BODY, languages }, DEFAULT_OPTIONS);
+        expect(result.errors.languages).toBe("Pick at least one language.");
+        expect(result.config).toBeNull();
+      }
+    });
+
+    it("rejects unsupported languages", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, languages: ["en", "klingon"] }, DEFAULT_OPTIONS);
+      expect(result.errors.languages).toBe("Languages must be from: en, de, es, fr.");
+    });
+
+    it("rejects duplicates", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, languages: ["en", "en"] }, DEFAULT_OPTIONS);
+      expect(result.errors.languages).toBe("Each language can only be listed once.");
+    });
   });
 });

@@ -13,6 +13,7 @@ The code under `scripts/demo/` is only for running the booth offline without any
 - The AI agent answers Twilio product questions, answers drink questions, and takes drink orders using function calling
 - Can optionally look things up in a Twilio Knowledge Base to answer domain-specific questions
 - Forwards submitted orders to an external order-fulfillment backend
+- Offers the guest UI and the call's welcome message in English, German, Spanish and French, with a language switch when more than one is enabled
 - Tracks every call in Twilio Sync for real-time frontend updates
 - Runs Conversation Intelligence to capture sentiment and summaries post-call
 - Exposes a protected stats dashboard and a runtime config page for adjusting booth settings without redeploying

@@ -192,6 +192,9 @@
   .status-msg.success { color: var(--green); }
 
   .loading-state { color: var(--muted); font-style: italic; font-size: 14px; }
+  .check-list { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 4px; }
+  .check-item { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 15px; }
+  .check-item input { width: 18px; height: 18px; accent-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -259,6 +262,19 @@
         <option value="drinks">Drinks (cocktails)</option>
       </select>
       <div class="field-hint">Controls the persona, menu defaults, and spoken vocabulary ("coffee" / "smoothie" / "drinks").</div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">Languages</div>
+      <div class="check-list" id="languages"></div>
+      <div class="field-hint">Languages guests can choose on the start page. With more than one enabled, the start page shows a language switch. The choice sets the page language and the call's welcome message; Olivia herself answers in whatever language she hears.</div>
+      <div class="field-error" id="languagesError"></div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">Default Language</div>
+      <select class="select-input" id="defaultLanguage"></select>
+      <div class="field-hint">Shown first, and used for guests who haven't picked one.</div>
     </div>
 
     <div class="field">
@@ -404,7 +420,37 @@ function setFieldError(id, message) {
   if (inputEl) inputEl.classList.toggle('invalid', !!message);
 }
 
+// ── Languages ───────────────────────────────────────────────────────────────
+let supportedLanguages = [];
+
+function checkedLanguages() {
+  return supportedLanguages.map((l) => l.code).filter((code) => document.getElementById(`lang-${code}`).checked);
+}
+
+// The checked languages, default first: the order the server stores them in.
+function selectedLanguages() {
+  const checked = checkedLanguages();
+  const preferred = document.getElementById('defaultLanguage').value;
+  return checked.includes(preferred) ? [preferred, ...checked.filter((c) => c !== preferred)] : checked;
+}
+
+function renderDefaultLanguage(preferred) {
+  const select = document.getElementById('defaultLanguage');
+  const names = Object.fromEntries(supportedLanguages.map((l) => [l.code, l.name]));
+  const checked = checkedLanguages();
+  select.innerHTML = checked.map((code) =>
+    `<option value="${escapeHtml(code)}">${escapeHtml(names[code])}</option>`
+  ).join('');
+  select.value = checked.includes(preferred) ? preferred : (checked[0] ?? '');
+}
+
+function validateLanguages() {
+  return checkedLanguages().length ? null : 'Pick at least one language.';
+}
+
 function validateAll() {
+  const languagesErr = validateLanguages();
+  setFieldError('languages', languagesErr);
   const eventNameErr = validateEventName(document.getElementById('eventName').value.trim());
   const eventDisplayNameErr = validateEventDisplayName(document.getElementById('eventDisplayName').value.trim());
   const menuItemsErr = validateMenuItems(document.getElementById('menuItems').value);
@@ -413,8 +459,8 @@ function validateAll() {
   setFieldError('eventDisplayName', eventDisplayNameErr);
   setFieldError('menuItems', menuItemsErr);
 
-  document.getElementById('applyBtn').disabled = !!(eventNameErr || eventDisplayNameErr || menuItemsErr);
-  return !eventNameErr && !eventDisplayNameErr && !menuItemsErr;
+  document.getElementById('applyBtn').disabled = !!(eventNameErr || eventDisplayNameErr || menuItemsErr || languagesErr);
+  return !eventNameErr && !eventDisplayNameErr && !menuItemsErr && !languagesErr;
 }
 
 async function init() {
@@ -423,7 +469,8 @@ async function init() {
     loadingState.textContent = 'Failed to load config.';
     return;
   }
-  const { config, activeCalls: n, sipPhoneAddresses } = await res.json();
+  const { config, activeCalls: n, sipPhoneAddresses, supportedLanguages: supported } = await res.json();
+  supportedLanguages = supported;
   activeCalls = n;
 
   renderActiveCallsBadge();
@@ -444,6 +491,16 @@ async function init() {
   document.getElementById('eventDisplayName').value = config.eventDisplayName;
   document.getElementById('menuItems').value = config.menuItems;
   renderMenuPreview(config.menuItems);
+
+  const enabled = config.languages ?? [];
+  document.getElementById('languages').innerHTML = supportedLanguages.map(({ code, name }) =>
+    `<label class="check-item"><input type="checkbox" id="lang-${escapeHtml(code)}" ${enabled.includes(code) ? 'checked' : ''} />${escapeHtml(name)}</label>`
+  ).join('');
+  renderDefaultLanguage(enabled[0]);
+  document.getElementById('languages').addEventListener('change', () => {
+    renderDefaultLanguage(document.getElementById('defaultLanguage').value);
+    validateAll();
+  });
 
   document.getElementById('eventName').addEventListener('input', (e) => {
     e.target.value = slugify(e.target.value);
@@ -481,6 +538,7 @@ async function applyChanges() {
     eventName: document.getElementById('eventName').value.trim(),
     eventDisplayName: document.getElementById('eventDisplayName').value.trim(),
     menuItems: document.getElementById('menuItems').value.trim(),
+    languages: selectedLanguages(),
   };
 
   try {

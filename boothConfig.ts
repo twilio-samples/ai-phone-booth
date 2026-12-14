@@ -4,6 +4,14 @@
 
 import type { BoothConfig } from "./sync.ts";
 import { parseSipAddresses } from "./sipAddresses.ts";
+import { isLanguage, parseLanguages, type Language } from "./i18n/index.ts";
+
+// A stored list wins unless it is empty or holds nothing we support (e.g. a
+// language removed in a later release); then LANGUAGES, then English.
+function resolveLanguages(stored: unknown): Language[] {
+  const valid = Array.isArray(stored) ? [...new Set(stored.filter(isLanguage))] : [];
+  return valid.length ? valid : parseLanguages(process.env.LANGUAGES);
+}
 
 export function mergeBoothConfig(stored: BoothConfig) {
   const sipPhoneAddresses = parseSipAddresses(process.env.SIP_PHONE_ADDRESS ?? "");
@@ -19,5 +27,6 @@ export function mergeBoothConfig(stored: BoothConfig) {
     eventDisplayName: (stored.eventDisplayName ?? process.env.EVENT_DISPLAY_NAME ?? "").trim(),
     menuItems: stored.menuItems || process.env.MENU_ITEMS || "",
     sipPhoneAddress,
+    languages: resolveLanguages(stored.languages),
   };
 }

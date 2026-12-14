@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="%%LANG%%">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="icon" href="/favicon.ico" />
-<title>%%VENUE_LABEL%% — Live Call</title>
+<title>%%VENUE_LABEL%% — %%t:call.title%%</title>
 <style>
   :root {
     --red: #F22F46;
@@ -318,15 +318,15 @@
 <div class="tasks-bar">
   <div class="task-chip" id="task-question">
     <div class="task-chip-check"></div>
-    <div>%%DRINK_LABEL_CAP%% question</div>
+    <div>%%t:call.task.drink%%</div>
   </div>
   <div class="task-chip" id="task-twilio">
     <div class="task-chip-check"></div>
-    <div>Twilio question</div>
+    <div>%%t:call.task.twilio%%</div>
   </div>
   <div class="task-chip" id="task-order">
     <div class="task-chip-check"></div>
-    <div>%%DRINK_LABEL_CAP%% order</div>
+    <div>%%t:call.task.order%%</div>
   </div>
 </div>
 
@@ -336,21 +336,21 @@
 
   <!-- VI panel (replaces feed) -->
   <div id="viPanel">
-    <button id="viClose">← Back to conversation</button>
+    <button id="viClose">%%t:call.back%%</button>
     <iframe id="viIframe" src="about:blank"></iframe>
   </div>
 
   <!-- Memory sidebar -->
   <div class="memory-sidebar">
     <div>
-      <div class="panel-title">Known Facts</div>
+      <div class="panel-title">%%t:call.knownFacts%%</div>
       <div id="observationsList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
         <div class="memory-skeleton"></div>
         <div class="memory-skeleton"></div>
       </div>
     </div>
     <div>
-      <div class="panel-title">Past Visits</div>
+      <div class="panel-title">%%t:call.pastVisits%%</div>
       <div id="summariesList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
         <div class="memory-skeleton"></div>
         <div class="memory-skeleton"></div>
@@ -360,13 +360,27 @@
 </div>
 
 <footer>
-  <span id="footerHint">Listening for conversation…</span>
-  <button id="viBtn">Voice Intelligence ✨</button>
+  <span id="footerHint">%%t:call.listening%%</span>
+  <button id="viBtn">%%t:call.viBtn%%</button>
 </footer>
 
 <script>
 const params = new URLSearchParams(location.search);
 const CALL_SID = params.get('callSid') ?? '';
+// The language this page is shown in (see /start); passed on to the summary.
+const LANG = '%%LANG%%';
+const T = {
+  you: %%j:call.you%%,
+  live: %%j:call.live%%,
+  ended: %%j:call.ended%%,
+  bookend: %%j:call.bookend%%,
+  orderPlaced: %%j:call.orderPlaced%%,
+  orderNumber: %%j:call.orderNumber%%,
+  questionAnswered: %%j:call.questionAnswered%%,
+  twilioAnswered: %%j:call.twilioAnswered%%,
+  traitInferred: %%j:call.traitInferred%%,
+  nothingYet: %%j:call.nothingYet%%,
+};
 
 let callEnded = false;
 let viSid = null;
@@ -395,7 +409,7 @@ function addMessage(role, text) {
   const div = document.createElement('div');
   div.className = `msg ${isUser ? 'user' : 'ai'}`;
   if (isUser) {
-    div.innerHTML = `<div><div class="msg-label">You</div><div class="msg-bubble">${escHtml(text)}</div></div>`;
+    div.innerHTML = `<div><div class="msg-label">${escHtml(T.you)}</div><div class="msg-bubble">${escHtml(text)}</div></div>`;
   } else {
     div.innerHTML = `
       <div class="msg-avatar"><img src="/%%HERO_IMAGE%%" alt="Olivia" /></div>
@@ -412,16 +426,16 @@ function addToolCard(data) {
     card.innerHTML = `
       <div class="tool-icon">🛒</div>
       <div>
-        <div class="tool-title">Order Placed</div>
+        <div class="tool-title">${escHtml(T.orderPlaced)}</div>
         <div class="tool-detail">${escHtml(String(data.item ?? ''))} ${data.modifiers?.length ? '· ' + data.modifiers.join(', ') : ''}</div>
-        <div class="tool-detail">Order #${escHtml(String(data.orderNumber ?? ''))}</div>
+        <div class="tool-detail">${escHtml(T.orderNumber.replace('{number}', String(data.orderNumber ?? '')))}</div>
       </div>`;
     markTask('task-order');
   } else if (data.tool === 'drinkQuestion') {
     card.innerHTML = `
       <div class="tool-icon">✅</div>
       <div>
-        <div class="tool-title">Question Answered</div>
+        <div class="tool-title">${escHtml(T.questionAnswered)}</div>
         <div class="tool-detail">${escHtml(String(data.question ?? ''))}</div>
       </div>`;
     markTask('task-question');
@@ -429,7 +443,7 @@ function addToolCard(data) {
     card.innerHTML = `
       <div class="tool-icon">📡</div>
       <div>
-        <div class="tool-title">Twilio Question Answered</div>
+        <div class="tool-title">${escHtml(T.twilioAnswered)}</div>
         <div class="tool-detail">${escHtml(String(data.question ?? ''))}</div>
       </div>`;
     markTask('task-twilio');
@@ -437,7 +451,7 @@ function addToolCard(data) {
     card.innerHTML = `
       <div class="tool-icon">🏷️</div>
       <div>
-        <div class="tool-title">Trait Inferred</div>
+        <div class="tool-title">${escHtml(T.traitInferred)}</div>
         <div class="tool-detail">${escHtml(String(data.trait ?? ''))}</div>
       </div>`;
   }
@@ -471,7 +485,7 @@ function applyMemory(observations, summaries, userHasSpoken) {
 
   if (!userHasSpoken) return; // keep skeletons until first user reply
 
-  const empty = `<div class="memory-empty">Nothing yet</div>`;
+  const empty = `<div class="memory-empty">${escHtml(T.nothingYet)}</div>`;
   obsList.innerHTML = (observations?.length)
     ? observations.map(o => `<div class="memory-item">${escHtml(o)}</div>`).join('')
     : empty;
@@ -512,13 +526,13 @@ async function initSync() {
 
 function applyStatus(value) {
   if (value === 'in-progress') {
-    setStatus('Live', 'var(--green)');
+    setStatus(T.live, 'var(--green)');
     footerHint.textContent = '';
   } else if (value === 'completed' && !callEnded) {
     callEnded = true;
-    setStatus('Call ended', 'var(--muted)');
-    addBookend('📞 Call Ended');
-    setTimeout(() => { location.href = `/summary?callSid=${CALL_SID}`; }, 1500);
+    setStatus(T.ended, 'var(--muted)');
+    addBookend(T.bookend);
+    setTimeout(() => { location.href = `/summary?callSid=${CALL_SID}&lang=${LANG}`; }, 1500);
   }
 }
 

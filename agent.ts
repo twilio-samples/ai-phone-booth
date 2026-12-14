@@ -13,6 +13,7 @@ import type {
 import { updateCallTracker } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
 import { parseMenuItems } from "./menu.ts";
+import { welcomeGreeting, type Language } from "./i18n/index.ts";
 
 // Fail fast if critical env vars contain invalid characters (e.g. newline from missing closing quote)
 for (const key of ["OPENAI_API_KEY", "TWILIO_API_KEY", "TWILIO_API_SECRET", "TWILIO_ACCOUNT_SID"]) {
@@ -108,9 +109,13 @@ async function appendSyncHistory(
 
 const eventDisplayName = resolvedConfig.eventDisplayName || null;
 
-export const WELCOME_GREETING = eventDisplayName
-  ? `Welcome to ${eventDisplayName}! I'm Olivia. I can answer your Twilio questions or help with a ${drinkLabel} question. What's on your mind?`
-  : `Hi, I'm Olivia. I can answer your Twilio questions or help with a ${drinkLabel} question. What's on your mind?`;
+// The first thing Olivia says, in the language the guest picked (see i18n/).
+export function welcomeGreetingFor(language: Language): string {
+  return welcomeGreeting(language, DRINK_TYPE, eventDisplayName);
+}
+
+// The default-language greeting, for calls that don't say which language they want.
+export const WELCOME_GREETING = welcomeGreetingFor(resolvedConfig.languages[0]);
 
 const SYSTEM_INSTRUCTIONS =
   `You are Olivia, a friendly AI ${roleLabel} at ${venueLabel}${

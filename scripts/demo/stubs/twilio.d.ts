@@ -94,12 +94,19 @@ declare function twilio(
 ): DemoClient;
 declare namespace twilio {
   const jwt: DemoJwt;
+  function validateRequest(
+    authToken: string,
+    twilioHeader: string,
+    url: string,
+    params: Record<string, any>,
+  ): boolean;
 }
 export default twilio;
 
 export interface DemoCall {
   sid: string;
   to: string;
+  url: string;
   from: string;
   status: string;
 }

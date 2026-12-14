@@ -36,6 +36,7 @@ const TEST_ENV: Record<string, string> = {
   ATTRACT_DEV: "true",
   PORT: "8931",
   SKIP_SYNC_CONFIG_FETCH: "true",
+  LANGUAGES: "en,de",
 };
 
 // The offline demo (scripts/demo/run.sh) on its own port: a fake `twilio`
@@ -50,6 +51,7 @@ const DEMO_ENV: Record<string, string> = {
   DEMO_UNCOMMITTED: process.env.CI ? "0" : "1",
   DEMO_PORT: String(DEMO_PORT),
   DEMO_SCENARIO: "happy",
+  DEMO_LANGUAGES: "en,de,es,fr",
   DEMO_DRINK_TYPE: "drinks",
   DEMO_MENU_ITEMS: "",
   DEMO_EVENT_DISPLAY_NAME: "",
