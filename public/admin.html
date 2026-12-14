@@ -157,14 +157,44 @@
   .switch input:checked + .switch-track { background: var(--accent); }
   .switch input:checked + .switch-track::before { transform: translateX(20px); }
 
-  .menu-preview {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--muted);
+  .sample-banner {
+    background: rgba(245,200,66,0.12);
+    border: 1px solid rgba(245,200,66,0.35);
+    border-radius: var(--radius);
+    color: var(--yellow);
+    padding: 16px 22px;
+    font-size: 14px;
+    line-height: 1.5;
   }
-  .menu-preview-item b { color: var(--text); }
+  .sample-banner b { display: block; font-size: 15px; }
+  .event-row { display: flex; align-items: center; gap: 12px; }
+  .event-row .select-input { flex: 1; min-width: 0; }
+  .secondary-btn {
+    background: var(--panel2);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 11px 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .secondary-btn:hover { border-color: var(--accent); }
+  .secondary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .event-summary {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 16px;
+    font-size: 13px;
+    background: var(--panel2);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .event-summary dt { color: var(--muted); }
+  .event-summary dd { color: var(--text); margin: 0; }
+  .event-summary .item-desc { color: var(--muted); }
+  .mixologist-error { font-size: 13px; color: var(--red); min-height: 16px; }
 
   .apply-bar {
     position: sticky;
@@ -205,7 +235,7 @@
   <div class="header-icon">⚙️</div>
   <div>
     <div class="header-title">Booth Admin</div>
-    <div class="header-sub">Runtime configuration — overrides env-var defaults</div>
+    <div class="header-sub">Runtime configuration — stored in Twilio Sync</div>
   </div>
   <div class="active-calls-badge" id="activeCallsBadge" title="Click to terminate all active calls"></div>
 </header>
@@ -215,6 +245,11 @@
 </main>
 
 <template id="formTemplate">
+  <div class="sample-banner" id="sampleBanner" hidden role="status">
+    <b>Sample mode: orders are not sent anywhere</b>
+    <span id="sampleReason"></span>
+  </div>
+
   <div class="panel-card">
     <div class="section-label">Behavior</div>
 
@@ -255,13 +290,24 @@
     <div class="section-label">Event</div>
 
     <div class="field">
-      <div class="field-label">Drink Type</div>
-      <select class="select-input" id="drinkType">
-        <option value="coffee">Coffee</option>
-        <option value="smoothie">Smoothie</option>
-        <option value="drinks">Drinks (cocktails)</option>
-      </select>
-      <div class="field-hint">Controls the persona, menu defaults, and spoken vocabulary ("coffee" / "smoothie" / "drinks").</div>
+      <div class="field-label">Mixologist Event</div>
+      <div class="event-row">
+        <select class="select-input" id="eventSlug"></select>
+        <button type="button" class="secondary-btn" id="refreshBtn">Refresh from Mixologist</button>
+      </div>
+      <div class="field-hint">The event's mode, menu and options come from Mixologist, so orders always match. Picking another event loads it when you apply. Refresh re-reads the current event after it was edited in Mixologist.</div>
+      <div class="field-error" id="eventSlugError"></div>
+      <div class="mixologist-error" id="mixologistError" role="alert"></div>
+    </div>
+
+    <dl class="event-summary" id="eventSummary"></dl>
+    <div class="field-hint" id="lastSynced"></div>
+
+    <div class="field">
+      <div class="field-label">Event Display Name</div>
+      <input class="text-input" id="eventDisplayName" placeholder="WeAreDevelopers World Congress" />
+      <div class="field-hint">Spoken in the welcome greeting and system prompt. Free text, never filled in from Mixologist. Leave blank to omit any event mention.</div>
+      <div class="field-error" id="eventDisplayNameError"></div>
     </div>
 
     <div class="field">
@@ -275,32 +321,6 @@
       <div class="field-label">Default Language</div>
       <select class="select-input" id="defaultLanguage"></select>
       <div class="field-hint">Shown first, and used for guests who haven't picked one.</div>
-    </div>
-
-    <div class="field">
-      <div class="field-label">Event Name</div>
-      <input class="text-input" id="eventName" placeholder="wearedevs" />
-      <div class="field-hint">Lowercase letters, numbers, and hyphens only. Sent as the event identifier on submitted orders.</div>
-      <div class="field-error" id="eventNameError"></div>
-    </div>
-
-    <div class="field">
-      <div class="field-label">Event Display Name</div>
-      <input class="text-input" id="eventDisplayName" placeholder="WeAreDevelopers World Congress" />
-      <div class="field-hint">Spoken in the welcome greeting and system prompt. Leave blank to omit any event mention.</div>
-      <div class="field-error" id="eventDisplayNameError"></div>
-    </div>
-  </div>
-
-  <div class="panel-card">
-    <div class="section-label">Menu</div>
-
-    <div class="field">
-      <div class="field-label">Menu Items</div>
-      <textarea class="textarea-input" id="menuItems" placeholder="Espresso,Cortado,Cappuccino"></textarea>
-      <div class="field-hint">Comma-separated. Use Name(ingredient, ingredient) for items with a description.</div>
-      <div class="field-error" id="menuItemsError"></div>
-      <div class="menu-preview" id="menuPreview"></div>
     </div>
   </div>
 
@@ -346,67 +366,10 @@ activeCallsBadge.addEventListener('click', async () => {
   }
 });
 
-function slugify(v) { return v.trim().toLowerCase(); }
-
-function validateEventName(v) {
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v)) {
-    return 'Must be lowercase letters, numbers, and hyphens only (e.g. wearedevs).';
-  }
-  return null;
-}
-
 function validateEventDisplayName(v) {
   if (v.length > 80) return 'Must be 80 characters or fewer.';
   if (/[<>]/.test(v)) return 'Cannot contain < or > characters.';
   return null;
-}
-
-// Mirrors agent.ts's parseMenuItems/validateMenuItems.
-function parseMenuItems(raw) {
-  const entries = [];
-  let depth = 0, start = 0;
-  for (let i = 0; i < raw.length; i++) {
-    if (raw[i] === '(') depth++;
-    else if (raw[i] === ')') depth--;
-    else if (raw[i] === ',' && depth === 0) {
-      entries.push(raw.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  entries.push(raw.slice(start).trim());
-  return entries.map((entry) => {
-    const p = entry.indexOf('(');
-    return p === -1
-      ? { name: entry, description: '' }
-      : { name: entry.slice(0, p).trim(), description: entry.slice(p + 1, entry.lastIndexOf(')')).trim() };
-  }).filter((i) => i.name);
-}
-
-function validateMenuItems(raw) {
-  const trimmed = raw.trim();
-  if (!trimmed) return 'Menu items cannot be empty.';
-  let depth = 0;
-  for (const ch of trimmed) {
-    if (ch === '(') depth++;
-    else if (ch === ')') { depth--; if (depth < 0) return "Unmatched ')' in menu items."; }
-  }
-  if (depth !== 0) return "Unmatched '(' in menu items.";
-  const items = parseMenuItems(trimmed);
-  if (!items.length) return 'Menu items cannot be empty.';
-  for (const item of items) {
-    if (/[()]/.test(item.name)) return `Invalid menu item name: "${item.name}".`;
-  }
-  return null;
-}
-
-function renderMenuPreview(raw) {
-  const preview = document.getElementById('menuPreview');
-  const err = validateMenuItems(raw);
-  if (err) { preview.innerHTML = ''; return; }
-  const items = parseMenuItems(raw);
-  preview.innerHTML = items.map(i =>
-    `<div class="menu-preview-item"><b>${escapeHtml(i.name)}</b>${i.description ? ' — ' + escapeHtml(i.description) : ''}</div>`
-  ).join('');
 }
 
 function escapeHtml(s) {
@@ -451,16 +414,143 @@ function validateLanguages() {
 function validateAll() {
   const languagesErr = validateLanguages();
   setFieldError('languages', languagesErr);
-  const eventNameErr = validateEventName(document.getElementById('eventName').value.trim());
   const eventDisplayNameErr = validateEventDisplayName(document.getElementById('eventDisplayName').value.trim());
-  const menuItemsErr = validateMenuItems(document.getElementById('menuItems').value);
-
-  setFieldError('eventName', eventNameErr);
   setFieldError('eventDisplayName', eventDisplayNameErr);
-  setFieldError('menuItems', menuItemsErr);
 
-  document.getElementById('applyBtn').disabled = !!(eventNameErr || eventDisplayNameErr || menuItemsErr || languagesErr);
-  return !eventNameErr && !eventDisplayNameErr && !menuItemsErr && !languagesErr;
+  document.getElementById('applyBtn').disabled = !!(eventDisplayNameErr || languagesErr);
+  return !eventDisplayNameErr && !languagesErr;
+}
+
+// ── Mixologist event ────────────────────────────────────────────────────────
+let storedConfig = null;      // the saved config, from /api/admin/config
+let mixologistEvents = [];    // the dropdown's events, from /api/admin/mixologist/events
+let mixologistConfigured = true;
+let sampleModeReason = null;
+
+function eventLabel(e) {
+  return `${e.title} (${e.slug})${e.state === 'CLOSED' ? ' (paused)' : ''}`;
+}
+
+function setMixologistError(message) {
+  document.getElementById('mixologistError').textContent = message ?? '';
+}
+
+function renderSampleBanner(eventsEmpty) {
+  const banner = document.getElementById('sampleBanner');
+  banner.hidden = !storedConfig.sampleMode;
+  if (!storedConfig.sampleMode) return;
+  const reasons = {
+    mixologist_not_configured: 'Mixologist is not configured (set MIXOLOGIST_BASE_URL and MIXOLOGIST_AUTH), so there are no events to pick.',
+    no_event_selected: eventsEmpty ? 'Mixologist has no events available.' : 'No event is selected.',
+  };
+  document.getElementById('sampleReason').textContent = reasons[sampleModeReason] ?? '';
+}
+
+function renderEventSelect(loadError) {
+  const select = document.getElementById('eventSlug');
+  const current = storedConfig.sampleMode ? '' : storedConfig.eventSlug;
+  const options = [];
+  if (!mixologistConfigured) {
+    options.push('<option value="">Mixologist not configured</option>');
+  } else {
+    if (!current) options.push('<option value="">Select an event…</option>');
+    // The saved event stays selectable even when Mixologist no longer lists it
+    // (or could not be reached), so saving other settings keeps it.
+    if (current && !mixologistEvents.some((e) => e.slug === current)) {
+      options.push(`<option value="${escapeHtml(current)}">${escapeHtml(`${storedConfig.eventTitle} (${current})${loadError ? '' : ' (no longer listed in Mixologist)'}`)}</option>`);
+    }
+    for (const e of mixologistEvents) {
+      options.push(`<option value="${escapeHtml(e.slug)}">${escapeHtml(eventLabel(e))}</option>`);
+    }
+  }
+  select.innerHTML = options.join('');
+  select.value = current;
+  select.disabled = !mixologistConfigured;
+  document.getElementById('refreshBtn').disabled = !mixologistConfigured || storedConfig.sampleMode;
+}
+
+function renderEventSummary() {
+  const dl = document.getElementById('eventSummary');
+  const selected = document.getElementById('eventSlug').value;
+  const stored = storedConfig.sampleMode ? '' : storedConfig.eventSlug;
+  const row = (term, html) => `<dt>${term}</dt><dd>${html}</dd>`;
+
+  if (selected && selected !== stored) {
+    const e = mixologistEvents.find((x) => x.slug === selected);
+    dl.innerHTML = e
+      ? row('Mode', escapeHtml(e.mode)) + row('Menu', `${e.itemCount} item${e.itemCount === 1 ? '' : 's'}, ${e.modifierCount} option${e.modifierCount === 1 ? '' : 's'}`) +
+        row('', 'Loaded from Mixologist when you apply.')
+      : '';
+    document.getElementById('lastSynced').textContent = '';
+    return;
+  }
+
+  const modifiers = storedConfig.modifiers.length
+    ? storedConfig.modifiers.map(escapeHtml).join(', ')
+    : '<span class="item-desc">none</span>';
+  const items = storedConfig.items.map((i) =>
+    `<div>${escapeHtml(i.title)}${i.description ? ` <span class="item-desc">— ${escapeHtml(i.description)}</span>` : ''}</div>`
+  ).join('');
+  dl.innerHTML =
+    row('Event', storedConfig.sampleMode ? 'Sample menu' : escapeHtml(`${storedConfig.eventTitle} (${storedConfig.eventSlug})`)) +
+    row('Mode', escapeHtml(storedConfig.mode)) +
+    row('Items', items) +
+    row('Modifiers', modifiers);
+
+  const synced = document.getElementById('lastSynced');
+  if (storedConfig.sampleMode) synced.textContent = '';
+  else if (storedConfig.mixologistSyncedAt) synced.textContent = `Last synced from Mixologist: ${new Date(storedConfig.mixologistSyncedAt).toLocaleString()}`;
+  else synced.textContent = 'Not synced yet.';
+}
+
+async function loadMixologistEvents() {
+  let loadError = null;
+  if (mixologistConfigured) {
+    try {
+      const res = await fetch('/api/admin/mixologist/events');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      mixologistConfigured = data.configured;
+      mixologistEvents = data.events;
+    } catch (err) {
+      loadError = `Could not load events from Mixologist: ${err.message ?? err}`;
+    }
+  }
+  setMixologistError(loadError);
+  renderEventSelect(loadError);
+  renderSampleBanner(!loadError && mixologistConfigured && mixologistEvents.length === 0);
+  renderEventSummary();
+}
+
+async function refreshFromMixologist() {
+  if (activeCalls > 0) {
+    const ok = confirm(`${activeCalls} call${activeCalls === 1 ? '' : 's'} currently in progress will be disconnected when the server restarts. Continue?`);
+    if (!ok) return;
+  }
+  const btn = document.getElementById('refreshBtn');
+  const statusMsg = document.getElementById('statusMsg');
+  btn.disabled = true;
+  setMixologistError(null);
+  statusMsg.className = 'status-msg';
+  statusMsg.textContent = 'Refreshing from Mixologist…';
+  try {
+    const res = await fetch('/api/admin/mixologist/refresh', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      // The saved event is untouched: say so, rather than hinting at a fallback.
+      setMixologistError(`${data.error ?? `Refresh failed (HTTP ${res.status}).`} The saved event and menu are unchanged.`);
+      statusMsg.textContent = '';
+      btn.disabled = false;
+      return;
+    }
+    statusMsg.className = 'status-msg success';
+    statusMsg.textContent = 'Refreshed — restarting server to apply changes…';
+    pollForRestart();
+  } catch (err) {
+    setMixologistError(`Refresh failed: ${err.message ?? err}. The saved event and menu are unchanged.`);
+    statusMsg.textContent = '';
+    btn.disabled = false;
+  }
 }
 
 async function init() {
@@ -469,9 +559,13 @@ async function init() {
     loadingState.textContent = 'Failed to load config.';
     return;
   }
-  const { config, activeCalls: n, sipPhoneAddresses, supportedLanguages: supported } = await res.json();
+  const { config, activeCalls: n, sipPhoneAddresses, supportedLanguages: supported, mixologist, sampleModeReason: reason } = await res.json();
   supportedLanguages = supported;
   activeCalls = n;
+  storedConfig = config;
+  startedAtBefore = await serverStartedAt();
+  mixologistConfigured = !!mixologist?.configured;
+  sampleModeReason = reason;
 
   renderActiveCallsBadge();
 
@@ -486,11 +580,7 @@ async function init() {
     `<option value="${escapeHtml(addr)}">${escapeHtml(addr)}</option>`
   ).join('');
   sipSelect.value = config.sipPhoneAddress;
-  document.getElementById('drinkType').value = config.drinkType;
-  document.getElementById('eventName').value = config.eventName;
   document.getElementById('eventDisplayName').value = config.eventDisplayName;
-  document.getElementById('menuItems').value = config.menuItems;
-  renderMenuPreview(config.menuItems);
 
   const enabled = config.languages ?? [];
   document.getElementById('languages').innerHTML = supportedLanguages.map(({ code, name }) =>
@@ -502,18 +592,21 @@ async function init() {
     validateAll();
   });
 
-  document.getElementById('eventName').addEventListener('input', (e) => {
-    e.target.value = slugify(e.target.value);
-    validateAll();
-  });
   document.getElementById('eventDisplayName').addEventListener('input', validateAll);
-  document.getElementById('menuItems').addEventListener('input', (e) => {
-    renderMenuPreview(e.target.value);
-    validateAll();
+  document.getElementById('eventSlug').addEventListener('change', () => {
+    setFieldError('eventSlug', null);
+    renderEventSummary();
   });
+  document.getElementById('refreshBtn').addEventListener('click', refreshFromMixologist);
 
   document.getElementById('applyBtn').addEventListener('click', applyChanges);
   validateAll();
+
+  // The form is usable while the event list loads (or if Mixologist is down).
+  renderSampleBanner(false);
+  renderEventSelect(null);
+  renderEventSummary();
+  await loadMixologistEvents();
 }
 
 async function applyChanges() {
@@ -534,10 +627,8 @@ async function applyChanges() {
     attractMode: document.getElementById('attractMode').checked,
     allowPhoneNumberOverride: document.getElementById('allowPhoneNumberOverride').checked,
     sipPhoneAddress: document.getElementById('sipPhoneAddress').value,
-    drinkType: document.getElementById('drinkType').value,
-    eventName: document.getElementById('eventName').value.trim(),
+    eventSlug: document.getElementById('eventSlug').value,
     eventDisplayName: document.getElementById('eventDisplayName').value.trim(),
-    menuItems: document.getElementById('menuItems').value.trim(),
     languages: selectedLanguages(),
   };
 
@@ -550,6 +641,7 @@ async function applyChanges() {
     const data = await res.json();
     if (!res.ok) {
       statusMsg.className = 'status-msg error';
+      if (data.errors?.eventSlug) setFieldError('eventSlug', data.errors.eventSlug);
       statusMsg.textContent = data.errors ? Object.values(data.errors).join(' ') : (data.error ?? 'Failed to save.');
       btn.disabled = false;
       return;
@@ -564,19 +656,31 @@ async function applyChanges() {
   }
 }
 
+// The running server's start time, so a restart is noticed even if it finishes
+// between two polls and the server is never seen down.
+async function serverStartedAt() {
+  try {
+    const res = await fetch('/health', { cache: 'no-store' });
+    return res.ok ? (await res.json()).startedAt ?? null : null;
+  } catch {
+    return null;
+  }
+}
+let startedAtBefore = null;
+
 function pollForRestart() {
   const statusMsg = document.getElementById('statusMsg');
   let seenDown = false;
   const interval = setInterval(async () => {
     try {
       const res = await fetch('/health', { cache: 'no-store' });
-      if (res.ok && seenDown) {
+      const startedAt = res.ok ? (await res.json()).startedAt ?? null : null;
+      if (res.ok && (seenDown || (startedAtBefore && startedAt && startedAt !== startedAtBefore))) {
         clearInterval(interval);
         statusMsg.textContent = 'Server is back — reloading…';
         setTimeout(() => location.reload(), 600);
-      } else if (res.ok && !seenDown) {
-        // Still the old process (hasn't exited yet) — keep polling.
       }
+      // Otherwise it is still the old process (hasn't exited yet): keep polling.
     } catch {
       seenDown = true;
     }

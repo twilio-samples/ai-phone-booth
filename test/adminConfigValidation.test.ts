@@ -1,15 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { validateAdminConfig } from "../adminConfigValidation.ts";
+import { eventSlugToFetch, validateAdminConfig, type EventResolution } from "../adminConfigValidation.ts";
+import type { MixologistEvent } from "../mixologist.ts";
 
-const DEFAULT_OPTIONS = { sipPhoneAddresses: ["sip:booth@example.com", "sip:booth2@example.com"] };
+const NOW = new Date("2026-12-01T10:00:00Z");
+const EVENT: MixologistEvent = {
+  slug: "signal-berlin",
+  title: "SIGNAL Berlin",
+  state: "OPEN",
+  mode: "cocktail",
+  items: [{ title: "Irish Lovers", shortTitle: "Irish", description: "Espresso, whiskey" }],
+  modifiers: ["Extra shot"],
+};
+const SIP = ["sip:booth@example.com", "sip:booth2@example.com"];
+const optionsFor = (event: EventResolution) => ({ sipPhoneAddresses: SIP, event, now: NOW });
+const DEFAULT_OPTIONS = optionsFor({ status: "unchanged" });
+const FETCHED = optionsFor({ status: "fetched", event: EVENT });
 
 const VALID_BODY = {
   attractMode: true,
   allowPhoneNumberOverride: false,
-  drinkType: "coffee",
-  eventName: "wearedevs",
+  eventSlug: "signal-berlin",
   eventDisplayName: "WeAreDevelopers World Congress",
-  menuItems: "Espresso,Cortado",
   sipPhoneAddress: "sip:booth@example.com",
   languages: ["en", "de"],
 };
@@ -18,17 +29,90 @@ describe("validateAdminConfig", () => {
   it("accepts a fully valid body and returns no errors", () => {
     const result = validateAdminConfig(VALID_BODY, DEFAULT_OPTIONS);
     expect(result.errors).toEqual({});
-    expect(result.config).toEqual(VALID_BODY);
+    expect(result.config).toEqual({
+      attractMode: true,
+      allowPhoneNumberOverride: false,
+      eventDisplayName: "WeAreDevelopers World Congress",
+      sipPhoneAddress: "sip:booth@example.com",
+      languages: ["en", "de"],
+    });
   });
 
-  it("normalizes drinkType and eventName casing/whitespace before validating", () => {
-    const result = validateAdminConfig(
-      { ...VALID_BODY, drinkType: "  DRINKS  ", eventName: "  WeAreDevs  " },
-      DEFAULT_OPTIONS,
-    );
-    expect(result.errors).toEqual({});
-    expect(result.config?.drinkType).toBe("drinks");
-    expect(result.config?.eventName).toBe("wearedevs");
+  describe("event", () => {
+    it("stores a snapshot of the freshly fetched event, not anything the browser sent", () => {
+      const result = validateAdminConfig(
+        { ...VALID_BODY, mode: "smoothie", items: [{ title: "Hacked" }], modifiers: ["Free drinks"], eventTitle: "Fake" },
+        FETCHED,
+      );
+      expect(result.errors).toEqual({});
+      expect(result.config).toMatchObject({
+        eventSlug: "signal-berlin",
+        eventTitle: "SIGNAL Berlin",
+        mode: "cocktail",
+        items: EVENT.items,
+        modifiers: ["Extra shot"],
+        mixologistSyncedAt: "2026-12-01T10:00:00.000Z",
+      });
+      expect(result.config).not.toHaveProperty("drinkType");
+    });
+
+    it("accepts a paused (CLOSED) event", () => {
+      const result = validateAdminConfig(VALID_BODY, optionsFor({ status: "fetched", event: { ...EVENT, state: "CLOSED" } }));
+      expect(result.errors).toEqual({});
+    });
+
+    it("never takes the display name from the event title", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, eventDisplayName: "" }, FETCHED);
+      expect(result.config?.eventDisplayName).toBe("");
+      expect(result.config?.eventTitle).toBe("SIGNAL Berlin");
+    });
+
+    it("reports a lookup failure on eventSlug and saves nothing", () => {
+      const result = validateAdminConfig(VALID_BODY, optionsFor({ status: "failed", message: "Mixologist does not know that event." }));
+      expect(result.errors.eventSlug).toBe("Mixologist does not know that event.");
+      expect(result.config).toBeNull();
+    });
+
+    it("rejects an event without menu items", () => {
+      const result = validateAdminConfig(VALID_BODY, optionsFor({ status: "fetched", event: { ...EVENT, items: [] } }));
+      expect(result.errors.eventSlug).toBe("The event has no menu items in Mixologist.");
+    });
+
+    it("rejects an unsupported mode or state that slipped through", () => {
+      const badMode = validateAdminConfig(VALID_BODY, optionsFor({ status: "fetched", event: { ...EVENT, mode: "coffee" as never } }));
+      expect(badMode.errors.eventSlug).toContain("barista, smoothie, cocktail");
+      const badState = validateAdminConfig(VALID_BODY, optionsFor({ status: "fetched", event: { ...EVENT, state: "ENDED" as never } }));
+      expect(badState.errors.eventSlug).toBe("The event must be open or paused in Mixologist.");
+    });
+
+    it("rejects an event that is not the one that was asked for", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, eventSlug: "other" }, FETCHED);
+      expect(result.errors.eventSlug).toBe("Mixologist returned a different event than the one selected.");
+    });
+
+    it("rejects a non-string eventSlug", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, eventSlug: 42 }, DEFAULT_OPTIONS);
+      expect(result.errors.eventSlug).toBe("Must be an event slug.");
+    });
+
+    it("needs no eventSlug at all (sample mode, or the stored event stays)", () => {
+      const { eventSlug: _omitted, ...body } = VALID_BODY;
+      expect(validateAdminConfig(body, DEFAULT_OPTIONS).errors).toEqual({});
+    });
+  });
+
+  describe("eventSlugToFetch", () => {
+    it("fetches only a slug that differs from the stored one", () => {
+      expect(eventSlugToFetch({ eventSlug: " new-event " }, "old-event")).toBe("new-event");
+      expect(eventSlugToFetch({ eventSlug: "new-event" }, undefined)).toBe("new-event");
+    });
+
+    it("does not fetch for no slug, an empty one, or the stored one", () => {
+      expect(eventSlugToFetch({}, "old-event")).toBeNull();
+      expect(eventSlugToFetch({ eventSlug: "" }, "old-event")).toBeNull();
+      expect(eventSlugToFetch({ eventSlug: "old-event" }, "old-event")).toBeNull();
+      expect(eventSlugToFetch({ eventSlug: 7 }, undefined)).toBeNull();
+    });
   });
 
   it("rejects a non-boolean attractMode", () => {
@@ -40,34 +124,6 @@ describe("validateAdminConfig", () => {
   it("rejects a non-boolean allowPhoneNumberOverride", () => {
     const result = validateAdminConfig({ ...VALID_BODY, allowPhoneNumberOverride: 1 }, DEFAULT_OPTIONS);
     expect(result.errors.allowPhoneNumberOverride).toBe("Must be true or false.");
-  });
-
-  it("rejects an unrecognized drinkType", () => {
-    const result = validateAdminConfig({ ...VALID_BODY, drinkType: "tea" }, DEFAULT_OPTIONS);
-    expect(result.errors.drinkType).toBe('Must be "coffee", "smoothie", or "drinks".');
-  });
-
-  it("accepts each of the three valid drink types", () => {
-    for (const drinkType of ["coffee", "smoothie", "drinks"]) {
-      const result = validateAdminConfig({ ...VALID_BODY, drinkType }, DEFAULT_OPTIONS);
-      expect(result.errors.drinkType).toBeUndefined();
-    }
-  });
-
-  it("lowercases an uppercase eventName instead of rejecting it", () => {
-    const result = validateAdminConfig({ ...VALID_BODY, eventName: "WeAreDevs" }, DEFAULT_OPTIONS);
-    expect(result.errors.eventName).toBeUndefined();
-    expect(result.config?.eventName).toBe("wearedevs");
-  });
-
-  it("rejects an eventName with spaces or punctuation", () => {
-    const result = validateAdminConfig({ ...VALID_BODY, eventName: "signal berlin!" }, DEFAULT_OPTIONS);
-    expect(result.errors.eventName).toBeDefined();
-  });
-
-  it("accepts an eventName with hyphens and numbers", () => {
-    const result = validateAdminConfig({ ...VALID_BODY, eventName: "signal-berlin-2026" }, DEFAULT_OPTIONS);
-    expect(result.errors.eventName).toBeUndefined();
   });
 
   it("rejects an eventDisplayName longer than 80 characters", () => {
@@ -83,16 +139,6 @@ describe("validateAdminConfig", () => {
   it("allows an empty eventDisplayName", () => {
     const result = validateAdminConfig({ ...VALID_BODY, eventDisplayName: "" }, DEFAULT_OPTIONS);
     expect(result.errors.eventDisplayName).toBeUndefined();
-  });
-
-  it("rejects empty menuItems", () => {
-    const result = validateAdminConfig({ ...VALID_BODY, menuItems: "" }, DEFAULT_OPTIONS);
-    expect(result.errors.menuItems).toBe("Menu items cannot be empty.");
-  });
-
-  it("rejects malformed menuItems (unmatched parenthesis)", () => {
-    const result = validateAdminConfig({ ...VALID_BODY, menuItems: "Macarena(Strawberry" }, DEFAULT_OPTIONS);
-    expect(result.errors.menuItems).toBe("Unmatched '(' in menu items.");
   });
 
   it("accepts each configured sipPhoneAddress candidate", () => {
@@ -116,7 +162,7 @@ describe("validateAdminConfig", () => {
   });
 
   it("reports a clear error when no SIP addresses are configured at all", () => {
-    const result = validateAdminConfig({ ...VALID_BODY, sipPhoneAddress: "" }, { sipPhoneAddresses: [] });
+    const result = validateAdminConfig({ ...VALID_BODY, sipPhoneAddress: "" }, { ...DEFAULT_OPTIONS, sipPhoneAddresses: [] });
     expect(result.errors.sipPhoneAddress).toBe("No SIP addresses are configured (set SIP_PHONE_ADDRESS).");
   });
 
@@ -125,10 +171,8 @@ describe("validateAdminConfig", () => {
       {
         attractMode: "yes",
         allowPhoneNumberOverride: "no",
-        drinkType: "tea",
-        eventName: "Not Valid!",
+        eventSlug: 42,
         eventDisplayName: "<b>",
-        menuItems: "",
         sipPhoneAddress: "sip:unknown@example.com",
       },
       DEFAULT_OPTIONS,
@@ -136,11 +180,9 @@ describe("validateAdminConfig", () => {
     expect(Object.keys(result.errors).sort()).toEqual([
       "allowPhoneNumberOverride",
       "attractMode",
-      "drinkType",
       "eventDisplayName",
-      "eventName",
+      "eventSlug",
       "languages",
-      "menuItems",
       "sipPhoneAddress",
     ]);
     expect(result.config).toBeNull();

@@ -103,56 +103,56 @@ describe("isLanguage", () => {
 });
 
 describe("makeTranslator", () => {
-  it("fills {drink}, {Drink} and {role} for the drink type and language", () => {
-    expect(makeTranslator("en", "drinks")("start.drinkCard.title")).toBe("Ask a drinks question");
-    expect(makeTranslator("en", "coffee")("call.task.drink")).toBe("Coffee question");
-    expect(makeTranslator("en", "drinks")("start.role")).toBe("Your AI Mixologist — powered by Twilio");
+  it("fills {drink}, {Drink} and {role} for the booth mode and language", () => {
+    expect(makeTranslator("en", "cocktail")("start.drinkCard.title")).toBe("Ask a drinks question");
+    expect(makeTranslator("en", "barista")("call.task.drink")).toBe("Coffee question");
+    expect(makeTranslator("en", "cocktail")("start.role")).toBe("Your AI Mixologist — powered by Twilio");
     expect(makeTranslator("de", "smoothie")("start.drinkCard.title")).toBe("Frag etwas zu Smoothies");
-    expect(makeTranslator("fr", "coffee")("start.drinkCard.title")).toBe("Posez une question sur le café");
+    expect(makeTranslator("fr", "barista")("start.drinkCard.title")).toBe("Posez une question sur le café");
   });
 
   it("leaves placeholders it has no value for, for the page's script to fill in", () => {
-    expect(makeTranslator("en", "coffee")("call.orderNumber")).toBe("Order #{number}");
-    expect(makeTranslator("de", "coffee")("start.error")).toBe("Fehler: {message}");
+    expect(makeTranslator("en", "barista")("call.orderNumber")).toBe("Order #{number}");
+    expect(makeTranslator("de", "barista")("start.error")).toBe("Fehler: {message}");
   });
 
   it("fills explicit params", () => {
-    expect(makeTranslator("en", "coffee")("call.orderNumber", { number: 7 })).toBe("Order #7");
+    expect(makeTranslator("en", "barista")("call.orderNumber", { number: 7 })).toBe("Order #7");
   });
 
-  it("treats an unknown drink type like the persona does: coffee role, raw name in sentences", () => {
+  it("treats an unknown mode like the persona does: barista role, raw name in sentences", () => {
     const t = makeTranslator("en", "tea");
     expect(t("start.role")).toContain("Barista");
     expect(t("start.drinkCard.title")).toBe("Ask a tea question");
   });
 
   it("throws on an unknown key", () => {
-    expect(() => makeTranslator("en", "coffee")("nope" as never)).toThrow(/Unknown string key/);
+    expect(() => makeTranslator("en", "barista")("nope" as never)).toThrow(/Unknown string key/);
   });
 });
 
 describe("welcomeGreeting", () => {
   // These are the exact greetings the app spoke before it was translatable.
   it("is unchanged in English", () => {
-    expect(welcomeGreeting("en", "coffee", null)).toBe(
+    expect(welcomeGreeting("en", "barista", null)).toBe(
       "Hi, I'm Olivia. I can answer your Twilio questions or help with a coffee question. What's on your mind?",
     );
-    expect(welcomeGreeting("en", "drinks", "SIGNAL Berlin")).toBe(
+    expect(welcomeGreeting("en", "cocktail", "SIGNAL Berlin")).toBe(
       "Welcome to SIGNAL Berlin! I'm Olivia. I can answer your Twilio questions or help with a drinks question. What's on your mind?",
     );
   });
 
   it("is localized, with and without an event name", () => {
-    expect(welcomeGreeting("de", "drinks", "SIGNAL Berlin")).toBe(
+    expect(welcomeGreeting("de", "cocktail", "SIGNAL Berlin")).toBe(
       "Willkommen bei SIGNAL Berlin! Ich bin Olivia. Ich beantworte deine Twilio-Fragen oder helfe dir bei Fragen zu Cocktails. Was kann ich für dich tun?",
     );
-    expect(welcomeGreeting("es", "coffee", null)).toContain("preguntas sobre café");
+    expect(welcomeGreeting("es", "barista", null)).toContain("preguntas sobre café");
     expect(welcomeGreeting("fr", "smoothie", null)).toContain("une question sur les smoothies");
   });
 });
 
 describe("menuSummary", () => {
-  const t = makeTranslator("de", "coffee");
+  const t = makeTranslator("de", "barista");
   it("lists up to five items", () => {
     expect(menuSummary(t, ["A", "B"])).toBe("A, B");
     expect(menuSummary(t, ["A", "B", "C", "D", "E"])).toBe("A, B, C, D, E");
@@ -160,7 +160,7 @@ describe("menuSummary", () => {
 
   it("adds the translated 'and more' after five", () => {
     expect(menuSummary(t, ["A", "B", "C", "D", "E", "F"])).toBe("A, B, C, D, E und mehr");
-    expect(menuSummary(makeTranslator("en", "coffee"), ["A", "B", "C", "D", "E", "F"])).toBe("A, B, C, D, E and more");
+    expect(menuSummary(makeTranslator("en", "barista"), ["A", "B", "C", "D", "E", "F"])).toBe("A, B, C, D, E and more");
   });
 });
 

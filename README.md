@@ -118,7 +118,7 @@ Go to **Products & Services → Conversation Intelligence → Intelligence Confi
 
 ### 3. Order fulfillment backend
 
-Orders placed by callers are forwarded to an external fulfillment backend — set `MIXOLOGIST_BASE_URL` and `MIXOLOGIST_AUTH` to point at it. This is required: the order-submission route has no fallback if these aren't set. See [CONFIGURATION.md](CONFIGURATION.md) for the payload shape.
+Mixologist is the order backend and the source of the event, mode, menu and modifiers: set `MIXOLOGIST_BASE_URL` and `MIXOLOGIST_AUTH` (`user:password`), then pick the event in `/admin`. Both are optional. Without them the booth runs in **sample mode**, with a built-in coffee menu, and orders are kept in memory instead of being sent anywhere. See [CONFIGURATION.md](CONFIGURATION.md) for the details and the payload shape.
 
 ### 4. Local development
 

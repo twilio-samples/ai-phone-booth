@@ -17,7 +17,7 @@ test.describe("/stats dashboard", () => {
           avgMessages: 8.3,
           avgDuration: 95,
           sentiment: { positive: 10, neutral: 5, negative: 2, unknown: 3 },
-          drinkLabel: "drinks",
+          mode: "cocktail",
         }),
       });
     });
@@ -25,7 +25,7 @@ test.describe("/stats dashboard", () => {
     await page.goto("/stats");
 
     await expect(page.locator("#headerIcon")).toHaveText("🍸");
-    await expect(page.locator("#headerTitle")).toHaveText("Twilio — Olivia (Drinkss)");
+    await expect(page.locator("#headerTitle")).toHaveText("Twilio — Olivia (Cocktails)");
 
     const kpiGrid = page.locator("#kpiGrid");
     await expect(kpiGrid).toContainText("20");

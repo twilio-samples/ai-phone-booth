@@ -1,0 +1,51 @@
+[
+  {
+    "slug": "morning-brew",
+    "title": "Morning Brew",
+    "state": "OPEN",
+    "mode": "barista",
+    "items": [
+      { "title": "Espresso", "shortTitle": "Espresso", "description": "A short, strong shot" },
+      { "title": "Cortado", "shortTitle": "Cortado", "description": "Espresso cut with a little warm milk" },
+      { "title": "Flat White", "shortTitle": "Flat White", "description": "Espresso with silky microfoam" },
+      { "title": "Cold Brew", "shortTitle": "Cold Brew", "description": "Slow-steeped coffee served over ice" },
+      { "title": "Matcha Latte", "shortTitle": "Matcha", "description": "Ceremonial matcha with steamed milk" }
+    ],
+    "modifiers": ["Oat milk", "Soy milk", "Extra shot"]
+  },
+  {
+    "slug": "paused-cafe",
+    "title": "Paused Cafe",
+    "state": "CLOSED",
+    "mode": "barista",
+    "items": [
+      { "title": "Americano", "shortTitle": "Americano", "description": "Espresso topped up with hot water" },
+      { "title": "Iced Latte", "shortTitle": "Iced Latte", "description": "Espresso and cold milk over ice" }
+    ],
+    "modifiers": ["Oat milk"]
+  },
+  {
+    "slug": "signal-bar",
+    "title": "SIGNAL Bar",
+    "state": "OPEN",
+    "mode": "cocktail",
+    "items": [
+      { "title": "Irish Lovers", "shortTitle": "Irish", "description": "Espresso, brown sugar, Jameson Irish Whiskey, topped with a layer of fresh cream" },
+      { "title": "Shakerato Lovers", "shortTitle": "Shakerato", "description": "Espresso shaken with ice, Leblon Cachaca, lemon syrup and sugarcane molasses" },
+      { "title": "Blue Gin Lovers", "shortTitle": "Blue Gin", "description": "Espresso, blue curacao, tonic water and gin, garnished with a lemon slice" }
+    ],
+    "modifiers": []
+  },
+  {
+    "slug": "smoothie-lab",
+    "title": "Smoothie Lab",
+    "state": "OPEN",
+    "mode": "smoothie",
+    "items": [
+      { "title": "Macarena", "shortTitle": "Macarena", "description": "Strawberry, Pineapple, Apple, Passion Fruit, Goji, Vanilla" },
+      { "title": "La Isla Bonita", "shortTitle": "Isla Bonita", "description": "Pineapple, Banana, Coconut Milk, Dates, Blue Spirulina" },
+      { "title": "Calma", "shortTitle": "Calma", "description": "Mango, Pineapple, Spinach, Banana, Almonds, Ginger, Lemon" }
+    ],
+    "modifiers": []
+  }
+]

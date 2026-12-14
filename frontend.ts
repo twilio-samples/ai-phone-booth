@@ -8,14 +8,16 @@ import { fileURLToPath } from "url";
 import { join, dirname } from "path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import twilio from "twilio";
-import { welcomeGreetingFor, setCallLanguage, forgetCallLanguage, drinkLabel, drinkIcon, venueLabel, menuNames } from "./agent.ts";
-import { updateCallTracker, getSyncItem, SYNC_MAP_NAME, SYNC_ITEM_TTL, getBoothConfig, writeBoothConfig, readRetryEntry, writeRetryEntry, deleteRetryEntry, type CallTrackerItem, type CintelSummary } from "./sync.ts";
+import { welcomeGreetingFor, setCallLanguage, forgetCallLanguage, boothMode, drinkIcon, venueLabel, menuNames } from "./agent.ts";
+import { updateCallTracker, getSyncItem, SYNC_MAP_NAME, SYNC_ITEM_TTL, getBoothConfigOrThrow, writeBoothConfig, readRetryEntry, writeRetryEntry, deleteRetryEntry, type CallTrackerItem, type CintelSummary } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
-import { mergeBoothConfig } from "./boothConfig.ts";
-import { heroImageForDrinkType } from "./heroImage.ts";
+import { mergeBoothConfig, readSnapshot, snapshotFromEvent, withSnapshot } from "./boothConfig.ts";
+import { heroImageForMode } from "./heroImage.ts";
+import { getEvent, isMixologistConfigured, listEvents, MixologistError, type MixologistEvent } from "./mixologist.ts";
+import { placeOrder } from "./orders.ts";
 import { nextRetryDelayMs, shouldRetryCall } from "./callRetry.ts";
 import { escapeHtml } from "./html.ts";
-import { validateAdminConfig } from "./adminConfigValidation.ts";
+import { eventProblem, eventSlugToFetch, validateAdminConfig, type EventResolution } from "./adminConfigValidation.ts";
 import { parseSipAddresses } from "./sipAddresses.ts";
 import {
   LANGUAGE_NAMES, SUPPORTED_LANGUAGES, isLanguage, languageSwitchHtml, makeTranslator, menuSummary, resolveLanguage,
@@ -98,6 +100,16 @@ function requireBasicAuth(req: FastifyRequest, reply: FastifyReply): boolean {
   return false;
 }
 
+// A Mixologist failure as a readable JSON error (never a stack trace or a secret).
+function mixologistFailure(reply: FastifyReply, err: unknown) {
+  if (err instanceof MixologistError) {
+    const status = err.kind === "not_found" ? 404 : err.kind === "not_configured" ? 503 : 502;
+    return reply.code(status).send({ success: false, kind: err.kind, error: err.message });
+  }
+  console.error("[admin] Unexpected Mixologist error:", err);
+  return reply.code(502).send({ success: false, kind: "unreachable", error: "Could not load data from Mixologist." });
+}
+
 // ─── plugin ───────────────────────────────────────────────────────────────────
 
 // Retry state lives in a Sync map (see RETRY_MAP_NAME) so retry chains survive
@@ -165,7 +177,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
   // ── Clean HTML routes ─────────────────────────────────────────────────────
   app.get("/", (_, reply) => reply.redirect("/start"));
 
-  const heroImage = heroImageForDrinkType(drinkLabel);
+  const heroImage = heroImageForMode(boothMode);
 
   // The pages render in the language in ?lang=, if it is enabled; otherwise in
   // the default (first enabled) one. /start links to /call and /summary with
@@ -176,7 +188,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
 
   app.get("/start", (req, reply) => {
     const language = pageLanguage(req);
-    const t = makeTranslator(language, drinkLabel);
+    const t = makeTranslator(language, boothMode);
     const html = serveTemplated("start.html", {
       LANG:            language,
       LANG_SWITCH:     languageSwitchHtml(language, enabledLanguages, t("lang.label")),
@@ -192,7 +204,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
   });
   app.get("/call", (req, reply) => {
     const language = pageLanguage(req);
-    const t = makeTranslator(language, drinkLabel);
+    const t = makeTranslator(language, boothMode);
     const header = buildHeader(heroImage, venueLabel,
       `<div class="header-badge" id="callStatus"><div class="dot"></div><span>${escapeHtml(t("header.connecting"))}</span></div>`, t);
     const html = serveTemplated("call.html", {
@@ -205,7 +217,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
   });
   app.get("/summary", (req, reply) => {
     const language = pageLanguage(req);
-    const t = makeTranslator(language, drinkLabel);
+    const t = makeTranslator(language, boothMode);
     const header = buildHeader(heroImage, venueLabel,
       `<div class="header-done">${escapeHtml(t("header.complete"))}</div>`, t, true);
     const html = serveTemplated("summary.html", { LANG: language, HEADER: header, VENUE_LABEL: venueLabel }, t);
@@ -535,7 +547,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
       else sentiment.unknown++;
     }
 
-    return { total, orderRate, questionRate, bothRate, twilioRate, avgMessages, avgDuration, sentiment, drinkLabel };
+    return { total, orderRate, questionRate, bothRate, twilioRate, avgMessages, avgDuration, sentiment, mode: boothMode };
   });
 
   // ── GET /admin (basic-auth protected config page) ─────────────────────────
@@ -550,8 +562,15 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
 
     const client = getTwilio();
     const syncServiceSid = process.env.TWILIO_SYNC_SERVICE_SID!;
-    const stored = await getBoothConfig();
+    let stored;
+    try {
+      stored = await getBoothConfigOrThrow();
+    } catch (err) {
+      console.error("[admin] Failed to read booth config:", err);
+      return reply.code(502).send({ error: "Could not read the booth config from Twilio Sync." });
+    }
     const config = mergeBoothConfig(stored);
+    const mixologistConfigured = isMixologistConfigured();
     const sipPhoneAddresses = parseSipAddresses(process.env.SIP_PHONE_ADDRESS ?? "");
 
     let activeCalls = 0;
@@ -567,7 +586,10 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
     }
 
     const supportedLanguages = SUPPORTED_LANGUAGES.map((code) => ({ code, name: LANGUAGE_NAMES[code] }));
-    return { config, activeCalls, sipPhoneAddresses, supportedLanguages };
+    // Why the booth is in sample mode (null when an event is selected). The page
+    // adds "no events available" itself once it has asked Mixologist for the list.
+    const sampleModeReason = !config.sampleMode ? null : mixologistConfigured ? "no_event_selected" : "mixologist_not_configured";
+    return { config, activeCalls, sipPhoneAddresses, supportedLanguages, mixologist: { configured: mixologistConfigured }, sampleModeReason };
   });
 
   // ── POST /api/admin/terminateActiveCalls (hang up + mark failed) ──────────
@@ -601,20 +623,67 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
     return { success: true, terminated: active.length };
   });
 
+  // ── GET /api/admin/mixologist/events (the event dropdown) ─────────────────
+  app.get("/api/admin/mixologist/events", async (req, reply) => {
+    if (!requireBasicAuth(req, reply)) return;
+    if (!isMixologistConfigured()) return { configured: false, events: [] };
+    try {
+      const events = await listEvents();
+      return {
+        configured: true,
+        events: events.map((e) => ({
+          slug: e.slug, title: e.title, state: e.state, mode: e.mode,
+          itemCount: e.items.length, modifierCount: e.modifiers.length,
+        })),
+      };
+    } catch (err) {
+      return mixologistFailure(reply, err);
+    }
+  });
+
   // ── POST /api/admin/config (validate, persist to Sync, restart to apply) ──
+  // The browser sends only the event's slug; the server fetches the event and
+  // stores that snapshot. If the slug is the stored event's (or absent), the
+  // stored snapshot is kept and Mixologist is not contacted.
   app.post("/api/admin/config", async (req, reply) => {
     if (!requireBasicAuth(req, reply)) return;
 
     const body = req.body as Record<string, unknown> ?? {};
     const sipPhoneAddresses = parseSipAddresses(process.env.SIP_PHONE_ADDRESS ?? "");
-    const { errors, config } = validateAdminConfig(body, { sipPhoneAddresses });
 
+    // Reject a bad body before touching Sync or Mixologist.
+    const early = validateAdminConfig(body, { sipPhoneAddresses, event: { status: "unchanged" } });
+    if (!early.config) {
+      return reply.code(400).send({ success: false, errors: early.errors });
+    }
+
+    let stored;
+    try {
+      stored = await getBoothConfigOrThrow();
+    } catch (err) {
+      console.error("[admin] Failed to read booth config:", err);
+      return reply.code(502).send({ success: false, error: "Could not read the current booth config from Twilio Sync." });
+    }
+    const storedSnapshot = readSnapshot(stored);
+
+    let event: EventResolution = { status: "unchanged" };
+    const slug = eventSlugToFetch(body, storedSnapshot?.eventSlug);
+    if (slug) {
+      try {
+        event = { status: "fetched", event: await getEvent(slug) };
+      } catch (err) {
+        event = { status: "failed", message: err instanceof MixologistError ? err.message : "Could not load the event from Mixologist." };
+        if (!(err instanceof MixologistError)) console.error("[admin] Mixologist lookup failed:", err);
+      }
+    }
+
+    const { errors, config } = validateAdminConfig(body, { sipPhoneAddresses, event });
     if (!config) {
       return reply.code(400).send({ success: false, errors });
     }
 
     try {
-      await writeBoothConfig(config);
+      await writeBoothConfig(withSnapshot(config, event.status === "fetched" ? readSnapshot(config) : storedSnapshot));
     } catch (err) {
       console.error("[admin] Failed to write booth config:", err);
       return reply.code(500).send({ success: false, error: String(err) });
@@ -627,54 +696,56 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
     setTimeout(() => process.exit(0), 500);
   });
 
+  // ── POST /api/admin/mixologist/refresh (re-fetch the stored event, restart) ─
+  // On any failure (Mixologist down, event gone or hidden) the stored snapshot is
+  // left untouched: a configured booth never falls back to sample mode.
+  app.post("/api/admin/mixologist/refresh", async (req, reply) => {
+    if (!requireBasicAuth(req, reply)) return;
+
+    let stored;
+    try {
+      stored = await getBoothConfigOrThrow();
+    } catch (err) {
+      console.error("[admin] Failed to read booth config:", err);
+      return reply.code(502).send({ success: false, error: "Could not read the booth config from Twilio Sync." });
+    }
+    const snapshot = readSnapshot(stored);
+    if (!snapshot) {
+      return reply.code(400).send({ success: false, error: "No event is selected, so there is nothing to refresh." });
+    }
+
+    let event: MixologistEvent;
+    try {
+      event = await getEvent(snapshot.eventSlug);
+    } catch (err) {
+      return mixologistFailure(reply, err);
+    }
+    const problem = eventProblem(event, snapshot.eventSlug);
+    if (problem) {
+      return reply.code(422).send({ success: false, kind: "unusable_event", error: problem });
+    }
+
+    try {
+      await writeBoothConfig(withSnapshot(stored, snapshotFromEvent(event)));
+    } catch (err) {
+      console.error("[admin] Failed to write booth config:", err);
+      return reply.code(500).send({ success: false, error: String(err) });
+    }
+
+    reply.send({ success: true, restarting: true });
+    setTimeout(() => process.exit(0), 500);
+  });
+
   // ── POST /api/beans/order (AI tool callback) ──────────────────────────────
-  app.post("/api/beans/order", async (req) => {
+  // Items and modifiers must belong to the active event (or the sample menu).
+  // In sample mode nothing is sent anywhere: see orders.ts.
+  app.post("/api/beans/order", async (req, reply) => {
     const headers = req.headers as Record<string, string>;
     const callSid = headers["x-call-sid"] ?? "";
-    const body = req.body as Record<string, unknown> ?? {};
-    const { item, modifiers = [] } = body as { item?: string; modifiers?: string[] };
+    const body = req.body as { item?: unknown; modifiers?: unknown } ?? {};
 
-    if (!item) {
-      return { error: "item is required" };
-    }
-
-    const mixologistBase = process.env.MIXOLOGIST_BASE_URL!;
-    const mixologistAuth = process.env.MIXOLOGIST_AUTH!;
-
-    const externalPayload = {
-      event: resolvedConfig.eventName,
-      order: {
-        status: "queued",
-        key: new Date().toISOString(),
-        manual: true,
-        address: "Manual Order",
-        name: "AI Phone Booth",
-        item,
-        originalText: "",
-        modifiers,
-      },
-    };
-
-    const orderUrl = `${mixologistBase.replace(/\/$/, "")}/api/order`;
-    let orderNumber: string | number = "N/A";
-    try {
-      const res = await fetch(orderUrl, {
-        method: "POST",
-        headers: {
-          Authorization: `Basic ${btoa(mixologistAuth + ":")}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(externalPayload),
-      });
-      const data = await res.json().catch(() => null) as { key?: string | number } | null;
-      if (res.ok) {
-        orderNumber = data?.key ?? orderNumber;
-      } else {
-        console.error("[order] Mixologist error:", res.status, data);
-      }
-    } catch (err) {
-      console.error("[order] Mixologist fetch error:", err);
-    }
+    const result = await placeOrder(resolvedConfig, body, callSid);
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
 
     try {
       const syncItem = await getSyncItem(callSid).fetch();
@@ -686,7 +757,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
       console.error("[order] Sync error:", err);
     }
 
-    return { orderNumber };
+    return { orderNumber: result.orderNumber };
   });
 
 }

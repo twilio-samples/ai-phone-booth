@@ -9,17 +9,24 @@
  *   transcript is written to Sync directly, as agent.ts does.
  * - Posts a fake Conversation Intelligence result to /intelligence-results
  *   DEMO_SUMMARY_DELAY_MS after a /summary page loads.
- * - Stands in for the Mixologist order backend (orders are printed here).
+ * - Stands in for Mixologist (events.json): the authenticated read API
+ *   (GET /api/event, GET /api/event/{slug}, with the real one's auth and query
+ *   rules) and the order backend (orders are printed here). POST
+ *   /demo/mixologist/control makes it fail or edits an event, to test refresh.
  * - Serves Sync map items and live updates to the browser Sync stand-in
  *   (scripts/demo/stubs/twilio-sync.js).
  * - Adds a "DEMO" badge to every HTML page the app serves.
  * - GET /demo/calls lists the calls the app placed (including their TwiML URL).
  * - POST /demo/reset forgets all calls, so tests start from a clean slate.
  */
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ServerResponse } from "node:http";
 import { demo } from "twilio";
+import { readFileSync } from "node:fs";
 import { menuNames } from "../../../agent.ts";
+import { resolvedConfig } from "../../../config.ts";
+import { mixologistAuthHeader, type MixologistEvent } from "../../../mixologist.ts";
+import { resetSampleOrders } from "../../../sampleOrders.ts";
 import { getSyncItem, readRetryEntry, updateCallTracker, type CallTrackerItem } from "../../../sync.ts";
 
 const STEP_MS = Number(process.env.DEMO_STEP_MS ?? 2000);
@@ -98,6 +105,8 @@ export async function registerDemo(app: FastifyInstance): Promise<void> {
     await callStatus("in-progress");
 
     const item = menuNames[0] ?? "house special";
+    // An event with options: the caller picks the first one.
+    const modifier = resolvedConfig.modifiers[0];
     outcomes.set(trackerSid, { item, ordered: false });
 
     await step();
@@ -121,8 +130,8 @@ export async function registerDemo(app: FastifyInstance): Promise<void> {
       await tool("twilioQuestion");
 
       await step();
-      await say("user", `Great, I'll have the ${item}, please.`);
-      const res = await tool("order", { item, modifiers: [] });
+      await say("user", `Great, I'll have the ${item}${modifier ? ` with ${modifier}` : ""}, please.`);
+      const res = await tool("order", { item, modifiers: modifier ? [modifier] : [] });
       const { orderNumber } = res.json() as { orderNumber: string | number };
       outcomes.set(trackerSid, { item, ordered: true });
       await step();
@@ -196,17 +205,75 @@ export async function registerDemo(app: FastifyInstance): Promise<void> {
     outcomes.clear();
     summaryScheduled.clear();
     scenario = DEFAULT_SCENARIO;
+    resetSampleOrders();
+    resetMixologist();
     demo.reset();
     return { ok: true, scenario };
   });
 
   // ── Mixologist stand-in ───────────────────────────────────────────────────
+  // The read API follows the real one (twilio-labs/twilio-mixologist, "Read
+  // API"): Basic auth (the header the booth sends for every Mixologist call)
+  // and ?state=OPEN|CLOSED as the only query parameter.
+  const loadEvents = () =>
+    JSON.parse(readFileSync(new URL("./events.json", import.meta.url), "utf8")) as MixologistEvent[];
+  let mixologistEvents = loadEvents();
+  let mixologistDown = false;
+  function resetMixologist() {
+    mixologistEvents = loadEvents();
+    mixologistDown = false;
+  }
+
+  const readApiError = (reply: FastifyReply, code: number, message: string) =>
+    reply.code(code).header("Cache-Control", "no-store").send(message);
+  const authorized = (req: FastifyRequest) =>
+    req.headers.authorization === mixologistAuthHeader(process.env.MIXOLOGIST_AUTH ?? "");
+
+  app.get("/demo/mixologist/api/event", async (req, reply) => {
+    if (mixologistDown) return readApiError(reply, 503, "Service unavailable");
+    if (!authorized(req)) return readApiError(reply, 401, "Unauthorized");
+    const query = req.query as Record<string, string>;
+    const state = query.state;
+    if (Object.keys(query).some((k) => k !== "state") || (state !== undefined && state !== "OPEN" && state !== "CLOSED")) {
+      return readApiError(reply, 400, "Only ?state=OPEN|CLOSED is supported");
+    }
+    const events = mixologistEvents
+      .filter((e) => !state || e.state === state)
+      .sort((a, b) => a.title.localeCompare(b.title));
+    return reply.header("Cache-Control", "no-store").send({ events });
+  });
+  app.get("/demo/mixologist/api/event/:slug", async (req, reply) => {
+    if (mixologistDown) return readApiError(reply, 503, "Service unavailable");
+    if (!authorized(req)) return readApiError(reply, 401, "Unauthorized");
+    const event = mixologistEvents.find((e) => e.slug === (req.params as { slug: string }).slug);
+    if (!event) return readApiError(reply, 404, "Not found");
+    return reply.header("Cache-Control", "no-store").send(event);
+  });
+
+  // Tests: make the fake fail (down), hide events (hidden slugs 404) or edit one.
+  // /demo/reset undoes all of it. Note an /admin save restarts the server, which
+  // also restores the events from events.json.
+  app.post("/demo/mixologist/control", async (req) => {
+    const body = (req.body ?? {}) as {
+      down?: boolean;
+      hide?: string[];
+      edit?: { slug: string; title?: string; modifiers?: string[] };
+    };
+    if (body.down !== undefined) mixologistDown = body.down;
+    if (body.hide) mixologistEvents = mixologistEvents.filter((e) => !body.hide!.includes(e.slug));
+    if (body.edit) {
+      const { slug, ...patch } = body.edit;
+      mixologistEvents = mixologistEvents.map((e) => (e.slug === slug ? { ...e, ...patch } : e));
+    }
+    return { down: mixologistDown, events: mixologistEvents.map((e) => e.slug) };
+  });
+
   let nextOrderNumber = 101;
   app.post("/demo/mixologist/api/order", async (req) => {
-    const { order } = req.body as { order: { item: string; modifiers: string[] } };
+    const { event, order } = req.body as { event: string; order: { item: string; modifiers: string[] } };
     const key = nextOrderNumber++;
     const modifiers = order.modifiers.length ? ` (${order.modifiers.join(", ")})` : "";
-    console.log(`[demo] Mixologist: order #${key} ${order.item}${modifiers}`);
+    console.log(`[demo] Mixologist: order #${key} for ${event}: ${order.item}${modifiers}`);
     return { key };
   });
 

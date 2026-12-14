@@ -4,12 +4,12 @@ import type { StringKey } from "./en.ts";
 // their article ("le café") because every sentence they appear in is "about
 // {drink}"; the order card avoids the noun for the same reason.
 export const fr: Record<StringKey, string> = {
-  "drink.coffee": "le café",
+  "drink.barista": "le café",
   "drink.smoothie": "les smoothies",
-  "drink.drinks": "les cocktails",
-  "role.coffee": "Barista",
+  "drink.cocktail": "les cocktails",
+  "role.barista": "Barista",
   "role.smoothie": "Barman à smoothies",
-  "role.drinks": "Mixologue",
+  "role.cocktail": "Mixologue",
   "menu.andMore": "et plus encore",
 
   "greeting.event": "Bienvenue à {event} ! Je suis Olivia. Je peux répondre à vos questions sur Twilio ou vous aider avec une question sur {drink}. Que puis-je faire pour vous ?",

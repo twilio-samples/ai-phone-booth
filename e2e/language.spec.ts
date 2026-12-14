@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { welcomeGreeting } from "../i18n/index.ts";
+import { SAMPLE_ITEMS } from "../sampleMode.ts";
 import { postTwiml, welcomeGreetingOf } from "./twiml.ts";
 import { VOICES } from "../voices.ts";
 
-// The app project's server has LANGUAGES=en,de, DRINK_TYPE=drinks and no event
-// display name (see playwright.config.ts).
+// The app project's server has LANGUAGES=en,de, no stored event (so it runs in
+// sample mode, as a barista booth) and no event display name (see
+// playwright.config.ts).
 
 const SYNC_STUB = (status: string | null) => `window.Twilio = { Sync: { Client: function() {
   return { map: async () => ({
@@ -37,13 +39,13 @@ test.describe("guest language switch", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "de");
     await expect(page.locator("#startBtn")).toHaveText("Zum Starten tippen");
     await expect(page.locator(".identity-name")).toHaveText("Lerne Olivia kennen");
-    await expect(page.locator(".identity-role")).toContainText("KI-Mixologe");
-    await expect(page.locator(".card-title").first()).toHaveText("Frag etwas zu Cocktails");
+    await expect(page.locator(".identity-role")).toContainText("KI-Barista");
+    await expect(page.locator(".card-title").first()).toHaveText("Frag etwas zu Kaffee");
     await expect(page.locator("#phoneInput")).toHaveAttribute("placeholder", "Deine Telefonnummer (optional)");
     await expect(page.locator(".lang-switch select")).toHaveValue("/start?lang=de");
     // Names (venue, menu items) are not translated.
-    await expect(page.locator(".hero-brand-text")).toHaveText("Cocktail Bar");
-    await expect(page.locator(".card.optional .card-desc")).toContainText("Irish Lovers");
+    await expect(page.locator(".hero-brand-text")).toHaveText("Twilio Cafe");
+    await expect(page.locator(".card.optional .card-desc")).toContainText(SAMPLE_ITEMS[0].title);
   });
 
   test("an unknown or not-enabled language falls back to the default", async ({ page }) => {
@@ -74,7 +76,7 @@ test.describe("guest language switch", () => {
     await page.waitForURL(/\/call\?callSid=CAe2e0+&lang=de$/);
     expect(startBody).toMatchObject({ language: "de" });
     await expect(page.locator("html")).toHaveAttribute("lang", "de");
-    await expect(page.locator("#task-question")).toContainText("Frage zu Cocktails");
+    await expect(page.locator("#task-question")).toContainText("Frage zu Kaffee");
     await expect(page.locator("#task-twilio")).toContainText("Twilio-Frage");
     await expect(page.locator("#task-order")).toContainText("Bestellung");
     await expect(page.locator("#callStatus")).toContainText("Live");
@@ -133,7 +135,7 @@ test.describe("POST /twiml-localized", () => {
 
     const twiml = await res.text();
     expect(twiml).toContain("<ConversationRelay");
-    expect(welcomeGreetingOf(twiml)).toBe(welcomeGreeting("de", "drinks", null));
+    expect(welcomeGreetingOf(twiml)).toBe(welcomeGreeting("de", "barista", null));
     expect(welcomeGreetingOf(twiml)).toContain("ich bin Olivia");
     // Everything but the greeting is what TAC's own /twiml serves.
     expect(twiml).toContain('url="ws://localhost:8931/ws"');
@@ -146,7 +148,7 @@ test.describe("POST /twiml-localized", () => {
     for (const lang of [undefined, "xx", "fr", ""]) {
       const res = await postTwiml(request, URL(lang), AUTH_TOKEN);
       expect(res.status(), `lang=${lang}`).toBe(200);
-      expect(welcomeGreetingOf(await res.text()), `lang=${lang}`).toBe(welcomeGreeting("en", "drinks", null));
+      expect(welcomeGreetingOf(await res.text()), `lang=${lang}`).toBe(welcomeGreeting("en", "barista", null));
     }
   });
 });

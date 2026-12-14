@@ -7,7 +7,10 @@ import { defineConfig } from "@playwright/test";
 //   deliberately omitted here — voice-only mode is a no-op at startup.
 // - TWILIO_TAC_KNOWLEDGE_BASE_ID is omitted for the same reason (knowledge
 //   base client creation is skipped when unset).
-// - SKIP_SYNC_CONFIG_FETCH short-circuits config.ts's one live Sync read.
+// - SKIP_SYNC_CONFIG_FETCH short-circuits config.ts's one live Sync read, so
+//   this server has no stored event and runs in sample mode. (The event flows
+//   are tested on the demo project below, which has a Sync stand-in and a fake
+//   Mixologist.)
 // Every var the app reads is set explicitly (even to "") so a real local
 // .env file never leaks a credential or config value into the test run.
 const TEST_ENV: Record<string, string> = {
@@ -27,10 +30,6 @@ const TEST_ENV: Record<string, string> = {
   NGROK_BASE_URL: "http://localhost:8931",
   MIXOLOGIST_BASE_URL: "http://localhost:9",
   MIXOLOGIST_AUTH: "user:pass",
-  DRINK_TYPE: "drinks",
-  EVENT_NAME: "e2e-test",
-  EVENT_DISPLAY_NAME: "",
-  MENU_ITEMS: "Irish Lovers(Espresso, Whiskey),Shakerato Lovers,Blue Gin Lovers",
   ALLOW_PHONE_NUMBER_OVERRIDE: "true",
   ATTRACT_MODE: "false",
   ATTRACT_DEV: "true",
@@ -52,8 +51,9 @@ const DEMO_ENV: Record<string, string> = {
   DEMO_PORT: String(DEMO_PORT),
   DEMO_SCENARIO: "happy",
   DEMO_LANGUAGES: "en,de,es,fr",
-  DEMO_DRINK_TYPE: "drinks",
-  DEMO_MENU_ITEMS: "",
+  // No event: the demo starts in sample mode. The spec picks events through
+  // /admin, against the demo's fake Mixologist.
+  DEMO_EVENT: "",
   DEMO_EVENT_DISPLAY_NAME: "",
   DEMO_ATTRACT: "1",
   DEMO_STEP_MS: "400",

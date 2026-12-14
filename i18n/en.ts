@@ -6,12 +6,12 @@
 // (capitalised) and {role} (e.g. "Barista"); other placeholders, like
 // {message} and {number}, are filled in by the page's own script.
 export const en = {
-  "drink.coffee": "coffee",
+  "drink.barista": "coffee",
   "drink.smoothie": "smoothie",
-  "drink.drinks": "drinks",
-  "role.coffee": "Barista",
+  "drink.cocktail": "drinks",
+  "role.barista": "Barista",
   "role.smoothie": "Smoothie Bartender",
-  "role.drinks": "Mixologist",
+  "role.cocktail": "Mixologist",
   "menu.andMore": "and more",
 
   "greeting.event": "Welcome to {event}! I'm Olivia. I can answer your Twilio questions or help with a {drink} question. What's on your mind?",

@@ -28,6 +28,36 @@ function loadState() {
 const state = loadState();
 const calls = new Map();
 
+// A fresh demo starts with a stored event snapshot if DEMO_EVENT names one of
+// the fake Mixologist's events (events.json, via DEMO_EVENTS_FILE), as if an
+// admin had picked it in /admin; without it the booth starts in sample mode.
+// The display name is seeded too. An existing state file (a restart after an
+// /admin save) is never overwritten.
+function seedBoothConfig() {
+  const slug = process.env.DEMO_EVENT;
+  const displayName = process.env.DEMO_EVENT_DISPLAY_NAME;
+  if ("boothConfig" in state.documents || (!slug && !displayName)) return;
+  const config = {};
+  if (displayName) config.eventDisplayName = displayName;
+  if (slug) {
+    const events = JSON.parse(readFileSync(process.env.DEMO_EVENTS_FILE, "utf8"));
+    const event = events.find((e) => e.slug === slug);
+    if (!event) {
+      throw new Error(`[demo] Unknown DEMO_EVENT "${slug}". Use one of: ${events.map((e) => e.slug).join(", ")}`);
+    }
+    Object.assign(config, {
+      eventSlug: event.slug,
+      eventTitle: event.title,
+      mode: event.mode,
+      items: event.items,
+      modifiers: event.modifiers,
+      mixologistSyncedAt: new Date().toISOString(),
+    });
+  }
+  state.documents.boothConfig = config;
+  save();
+}
+
 // Wraps a stand-in object so reading anything it doesn't implement throws a
 // clear error instead of an obscure "x is not a function" further down.
 function strict(path, target) {
@@ -45,6 +75,8 @@ function strict(path, target) {
 function save() {
   if (stateFile) writeFileSync(stateFile, JSON.stringify(state));
 }
+
+seedBoothConfig();
 
 function sid(prefix) {
   return prefix + randomBytes(16).toString("hex");
