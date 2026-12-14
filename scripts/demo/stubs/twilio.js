@@ -14,9 +14,18 @@ import { randomBytes } from "node:crypto";
 
 const events = new EventEmitter();
 const stateFile = process.env.DEMO_STATE_FILE;
-const state = stateFile && existsSync(stateFile)
-  ? JSON.parse(readFileSync(stateFile, "utf8"))
-  : { maps: {}, documents: {} };
+function loadState() {
+  const fresh = { maps: {}, documents: {} };
+  if (!stateFile || !existsSync(stateFile)) return fresh;
+  try {
+    return JSON.parse(readFileSync(stateFile, "utf8"));
+  } catch (err) {
+    // A hard kill mid-write leaves truncated JSON; don't crash at import.
+    console.log(`[demo] Ignoring unreadable state file (${err.message}); starting from fresh state.`);
+    return fresh;
+  }
+}
+const state = loadState();
 const calls = new Map();
 
 // Wraps a stand-in object so reading anything it doesn't implement throws a
@@ -24,7 +33,7 @@ const calls = new Map();
 function strict(path, target) {
   return new Proxy(target, {
     get(t, prop, receiver) {
-      if (typeof prop === "symbol" || prop === "then" || prop in t) return Reflect.get(t, prop, receiver);
+      if (typeof prop === "symbol" || prop === "then" || Object.hasOwn(t, prop)) return Reflect.get(t, prop, receiver);
       throw new Error(
         `[demo] The twilio stand-in doesn't implement ${path}.${prop}. ` +
         `Add it to scripts/demo/stubs/twilio.js and twilio.d.ts.`,

@@ -35,7 +35,12 @@ if [[ ! " $scenarios " == *" ${DEMO_SCENARIO:-happy} "* ]]; then
 fi
 
 # Fail fast, with a useful message, if something already listens on the port.
-if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+# Probe IPv4 and IPv6 loopback: a server may listen on only one of them.
+port_in_use=0
+for host in 127.0.0.1 ::1; do
+  if (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null; then port_in_use=1; fi
+done
+if [[ $port_in_use == 1 ]]; then
   echo "demo: port $port is already in use. Stop whatever is running there, or pick another port with DEMO_PORT." >&2
   exit 1
 fi
@@ -45,22 +50,29 @@ remove_worktree() {
 }
 
 # A run that was hard-killed (SIGKILL, power loss) never got to clean up. Each
-# run leaves its pid in the worktree, so any worktree whose run is gone is stale.
+# run records its pid in "<worktree>.pid", written right after the directory is
+# created, so any worktree whose run is gone is stale. A pid only counts as
+# live if it is still a run.sh process (pids get reused). Directories without a
+# marker are left alone: they may belong to a run that is just starting.
+is_demo_run() {
+  [[ $1 =~ ^[0-9]+$ ]] && [[ $(ps -p "$1" -o command= 2>/dev/null) == *run.sh* ]]
+}
 for old in "$tmp"/booth-demo.*; do
-  [[ -d $old ]] || continue
-  rmdir "$old" 2>/dev/null && continue   # only succeeds on an empty directory
-  [[ -f $old/.demo-pid ]] || continue
-  kill -0 "$(cat "$old/.demo-pid")" 2>/dev/null && continue
+  [[ -d $old && -f $old.pid ]] || continue
+  is_demo_run "$(cat "$old.pid")" && continue
   remove_worktree "$old"
+  rm -f "$old.pid"
 done
 git -C "$repo" worktree prune
 
 dir=""
+pidfile=""
 index=""
 server_pid=""
 cleanup() {
   [[ -z $index ]] || rm -f "$index"
   [[ -z $dir ]] || remove_worktree "$dir"
+  [[ -z $pidfile ]] || rm -f "$pidfile"
   git -C "$repo" worktree prune
 }
 trap cleanup EXIT
@@ -80,8 +92,9 @@ if [[ "${DEMO_UNCOMMITTED:-0}" == 1 ]]; then
 fi
 
 dir=$(mktemp -d "$tmp/booth-demo.XXXXXX")
+pidfile="$dir.pid"
+echo $$ > "$pidfile"
 git -C "$repo" worktree add --quiet --detach "$dir" "$rev"
-echo $$ > "$dir/.demo-pid"
 stubs="$repo/scripts/demo/stubs"
 
 # patch FILE PATTERN REPLACEMENT: sed -E replace, but fail loudly if the app

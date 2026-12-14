@@ -4,6 +4,8 @@ An AI voice agent for phone calls powered by [Twilio Agent Connect (TAC)](https:
 
 The persona, menu, and most other booth-specific behavior are configurable per event rather than hardcoded — see [CONFIGURATION.md](CONFIGURATION.md) for the full list of options.
 
+The code under `scripts/demo/` is only for running the booth offline without any accounts; you can ignore it unless you want that. See [docs/testing.md](docs/testing.md).
+
 ## What it does
 
 - Initiates outbound calls to any phone number or SIP address, and automatically retries if the call comes back busy or no-answer

@@ -40,14 +40,14 @@ const TEST_ENV: Record<string, string> = {
 
 // The offline demo (scripts/demo/run.sh) on its own port: a fake `twilio`
 // package and in-memory Sync, so a full start → call → summary run needs no
-// credentials or SIP phone. DEMO_UNCOMMITTED=1 makes local runs test your
-// working tree rather than the last commit. Every DEMO_* variable is set
+// credentials or SIP phone. Locally DEMO_UNCOMMITTED=1 makes the run test your
+// working tree rather than the last commit; CI tests the checked-out commit. Every DEMO_* variable is set
 // explicitly so one exported in your shell can't change the run. Short steps
 // and retry delays keep the scripted calls quick; the summary delay stays long
 // enough to see the page's loading state.
 const DEMO_PORT = 8932;
 const DEMO_ENV: Record<string, string> = {
-  DEMO_UNCOMMITTED: "1",
+  DEMO_UNCOMMITTED: process.env.CI ? "0" : "1",
   DEMO_PORT: String(DEMO_PORT),
   DEMO_SCENARIO: "happy",
   DEMO_DRINK_TYPE: "drinks",
