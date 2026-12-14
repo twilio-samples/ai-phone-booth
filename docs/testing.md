@@ -12,7 +12,7 @@ All three run in CI on every pull request, and none of them need credentials.
 
 - **`pnpm typecheck`** also keeps the offline demo honest; see [Keeping the demo in step with the app](#keeping-the-demo-in-step-with-the-app).
 - **`pnpm test:e2e`** has two Playwright projects. `app` runs the real server with dummy credentials, mocking the network calls the pages make. `demo` runs [the offline demo](#offline-demo-no-credentials) on port 8932 and plays whole calls through it: every [scenario](#scenarios), attract mode, the `/admin` restart and the DEMO badge. It uses `DEMO_UNCOMMITTED=1`, so a local run tests your working tree, not just the last commit. Playwright never reuses a demo that's already running; if port 8932 is taken it says so, instead of silently testing old code.
-- Both projects set `SKIP_DOTENV=true`, which makes `loadEnv()` ignore a local `.env`. Without it, `.env` overrides the values the tests pin (persona, admin login, ...).
+- A local `.env` can't leak into either project. `loadEnv()` reads `.env` from the working directory and lets it override everything, so the `app` server starts from `e2e/` (which has none), and the demo runs in a worktree (which has none either).
 
 ## Offline demo (no credentials)
 

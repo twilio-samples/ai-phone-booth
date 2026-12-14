@@ -36,9 +36,6 @@ const TEST_ENV: Record<string, string> = {
   ATTRACT_DEV: "true",
   PORT: "8931",
   SKIP_SYNC_CONFIG_FETCH: "true",
-  // loadEnv() would otherwise let a developer's local .env override every
-  // value above (it uses dotenv's override mode).
-  SKIP_DOTENV: "true",
 };
 
 // The offline demo (scripts/demo/run.sh) on its own port: a fake `twilio`
@@ -87,7 +84,11 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "npx tsx server.ts",
+      // Started from e2e/ (the app only uses file-relative paths), because
+      // loadEnv() reads .env from the working directory and lets it override
+      // every value above. e2e/ has no .env, so a developer's can't leak in.
+      command: "npx tsx ../server.ts",
+      cwd: "e2e",
       url: "http://localhost:8931/health",
       reuseExistingServer: !process.env.CI,
       env: TEST_ENV,

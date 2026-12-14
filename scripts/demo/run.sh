@@ -135,11 +135,10 @@ cp "$stubs/twilio.d.ts" node_modules/twilio/index.d.ts
 echo '{ "name": "twilio", "version": "0.0.0-demo", "type": "module", "main": "index.js", "types": "index.d.ts" }' > node_modules/twilio/package.json
 
 # Every variable the app reads is set here, so nothing leaks in from a shell
-# profile (the worktree has no .env, and SKIP_DOTENV keeps loadEnv() from
-# looking for one). The credentials are placeholders: nothing reads them once
-# the stand-ins are in. Leaving the Conversation Configuration and Knowledge
-# Base IDs empty keeps TAC from calling Twilio.
-export SKIP_DOTENV=true
+# profile (the worktree has no .env, so loadEnv() has nothing to override them
+# with). The credentials are placeholders: nothing reads them once the
+# stand-ins are in. Leaving the Conversation Configuration and Knowledge Base
+# IDs empty keeps TAC from calling Twilio.
 export TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx TWILIO_AUTH_TOKEN=demo
 export TWILIO_API_KEY=SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx TWILIO_API_SECRET=demo
 export TWILIO_PHONE_NUMBER=+15005550006 TWILIO_SYNC_SERVICE_SID=ISxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
