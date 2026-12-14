@@ -33,6 +33,7 @@ describe("validateAdminConfig", () => {
       attractMode: true,
       allowPhoneNumberOverride: false,
       eventDisplayName: "WeAreDevelopers World Congress",
+      useMockData: false,
       sipPhoneAddress: "sip:booth@example.com",
       languages: ["en", "de"],
     });
@@ -98,6 +99,24 @@ describe("validateAdminConfig", () => {
     it("needs no eventSlug at all (sample mode, or the stored event stays)", () => {
       const { eventSlug: _omitted, ...body } = VALID_BODY;
       expect(validateAdminConfig(body, DEFAULT_OPTIONS).errors).toEqual({});
+    });
+  });
+
+  describe("useMockData", () => {
+    it("is optional, defaults to false and is kept when true", () => {
+      expect(validateAdminConfig(VALID_BODY, DEFAULT_OPTIONS).config?.useMockData).toBe(false);
+      expect(validateAdminConfig({ ...VALID_BODY, useMockData: true }, DEFAULT_OPTIONS).config?.useMockData).toBe(true);
+    });
+
+    it("must be a boolean", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, useMockData: "yes" }, DEFAULT_OPTIONS);
+      expect(result.errors.useMockData).toBe("Must be true or false.");
+      expect(result.config).toBeNull();
+    });
+
+    it("saves with no event resolution (nothing fetched, the stored snapshot stays)", () => {
+      const result = validateAdminConfig({ ...VALID_BODY, useMockData: true }, DEFAULT_OPTIONS);
+      expect(result.config).not.toHaveProperty("eventSlug");
     });
   });
 

@@ -61,6 +61,8 @@ export function validateAdminConfig(
   if (typeof body.attractMode !== "boolean") errors.attractMode = "Must be true or false.";
   if (typeof body.allowPhoneNumberOverride !== "boolean") errors.allowPhoneNumberOverride = "Must be true or false.";
 
+  if (body.useMockData !== undefined && typeof body.useMockData !== "boolean") errors.useMockData = "Must be true or false.";
+
   if (body.eventSlug !== undefined && typeof body.eventSlug !== "string") {
     errors.eventSlug = "Must be an event slug.";
   } else if (options.event.status === "failed") {
@@ -103,6 +105,7 @@ export function validateAdminConfig(
       attractMode: body.attractMode as boolean,
       allowPhoneNumberOverride: body.allowPhoneNumberOverride as boolean,
       eventDisplayName,
+      useMockData: body.useMockData === true,
       sipPhoneAddress,
       languages,
       ...(options.event.status === "fetched" ? snapshotFromEvent(options.event.event, options.now) : {}),

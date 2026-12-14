@@ -7,6 +7,7 @@ import {
   mixologistAuthHeader,
   parseEvent,
   parseEventList,
+  toEventListEntry,
 } from "../mixologist.ts";
 
 const EVENT = {
@@ -28,9 +29,9 @@ const kindOf = (fn: () => unknown) => {
 };
 
 describe("mixologistAuthHeader", () => {
-  it("is the header the booth has always sent for orders: Basic base64 of the auth string plus a colon", () => {
-    expect(mixologistAuthHeader("booth:s3cret")).toBe(`Basic ${btoa("booth:s3cret:")}`);
-    expect(mixologistAuthHeader("booth:s3cret")).toBe("Basic Ym9vdGg6czNjcmV0Og==");
+  it("is Basic base64 of user:password with no trailing colon (Mixologist compares the password exactly)", () => {
+    expect(mixologistAuthHeader("booth:s3cret")).toBe(`Basic ${btoa("booth:s3cret")}`);
+    expect(mixologistAuthHeader("booth:s3cret")).toBe("Basic Ym9vdGg6czNjcmV0");
   });
 });
 
@@ -152,7 +153,7 @@ describe("fetching", () => {
     expect(await listEvents()).toEqual([EVENT]);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://mix.example.com/api/event");
-    expect(init.headers.Authorization).toBe("Basic Ym9vdGg6czNjcmV0Og==");
+    expect(init.headers.Authorization).toBe("Basic Ym9vdGg6czNjcmV0");
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -222,5 +223,25 @@ describe("isMixologistConfigured", () => {
     expect(isMixologistConfigured({ MIXOLOGIST_BASE_URL: "https://x" })).toBe(false);
     expect(isMixologistConfigured({ MIXOLOGIST_AUTH: "u:p" })).toBe(false);
     expect(isMixologistConfigured({ MIXOLOGIST_BASE_URL: " ", MIXOLOGIST_AUTH: "u:p" })).toBe(false);
+  });
+});
+
+describe("toEventListEntry", () => {
+  it("keeps the summary fields and adds the menu for the preview", () => {
+    expect(toEventListEntry(parseEvent(EVENT))).toEqual({
+      slug: "signal-london",
+      title: "SIGNAL London",
+      state: "OPEN",
+      mode: "cocktail",
+      itemCount: 1,
+      modifierCount: 2,
+      items: [{ title: "Irish Lovers", shortTitle: "Irish", description: "Espresso, brown sugar, Jameson" }],
+      modifiers: ["Oat milk", "Extra shot"],
+    });
+  });
+
+  it("has empty lists, not missing ones, for an event without a menu or modifiers", () => {
+    const entry = toEventListEntry(parseEvent({ ...EVENT, items: [], modifiers: [] }));
+    expect(entry).toMatchObject({ itemCount: 0, modifierCount: 0, items: [], modifiers: [] });
   });
 });

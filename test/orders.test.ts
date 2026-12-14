@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mergeBoothConfig } from "../boothConfig.ts";
 import { mixologistAuthHeader } from "../mixologist.ts";
 import { placeOrder, validateOrder, type ActiveBooth } from "../orders.ts";
 import { SAMPLE_BOOTH, SAMPLE_ITEMS, SAMPLE_MODIFIERS } from "../sampleMode.ts";
@@ -12,6 +13,23 @@ const EVENT: ActiveBooth = {
   modifiers: ["Extra shot", "No ice"],
 };
 const NO_MODIFIERS: ActiveBooth = { ...EVENT, modifiers: [] };
+
+describe("mock data over a stored event", () => {
+  it("makes orders go to the in-memory list with no network call", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    resetSampleOrders();
+    const booth = mergeBoothConfig({
+      eventSlug: "signal-berlin", eventTitle: "S", mode: "cocktail", mixologistSyncedAt: "x",
+      items: [{ title: "Irish Lovers", shortTitle: "", description: "" }], modifiers: [], useMockData: true,
+    });
+    expect(await placeOrder(booth, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: false, status: 400 });
+    expect(await placeOrder(booth, { item: "Espresso", modifiers: ["Oat milk"] }, "CA1")).toMatchObject({ ok: true, orderNumber: 1 });
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+});
 
 describe("sample mode constant", () => {
   it("has exactly 5 coffee items and 3 milk options", () => {

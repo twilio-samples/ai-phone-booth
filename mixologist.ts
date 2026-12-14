@@ -54,10 +54,12 @@ export const REQUEST_TIMEOUT_MS = 5000;
 
 // The Authorization header for every call to Mixologist, reads and order POSTs
 // alike (one construction, used by orders.ts too): HTTP Basic with
-// base64(`${MIXOLOGIST_AUTH}:`). This is the format the booth has always sent
-// for orders and is kept byte for byte.
+// base64(MIXOLOGIST_AUTH), where MIXOLOGIST_AUTH is the full "user:password".
+// No trailing colon: Mixologist splits on the first ":" and compares user and
+// password exactly, so "user:password:" has the password "password:" and gets
+// a 401 (checked against Mixologist with the read API, twilio-mixologist#283).
 export function mixologistAuthHeader(auth: string): string {
-  return `Basic ${btoa(auth + ":")}`;
+  return `Basic ${btoa(auth)}`;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -128,6 +130,20 @@ export function parseEventList(raw: unknown): MixologistEvent[] {
     }
   }
   return events;
+}
+
+/** One event as /admin's event list shows it: its summary, plus the menu for the read-only preview (display only; saving always re-fetches). */
+export function toEventListEntry(event: MixologistEvent) {
+  return {
+    slug: event.slug,
+    title: event.title,
+    state: event.state,
+    mode: event.mode,
+    itemCount: event.items.length,
+    modifierCount: event.modifiers.length,
+    items: event.items,
+    modifiers: event.modifiers,
+  };
 }
 
 // ─── network ──────────────────────────────────────────────────────────────────

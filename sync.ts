@@ -100,6 +100,9 @@ export interface BoothConfig {
   allowPhoneNumberOverride?: boolean;
   // Free text for the spoken greeting; never taken from Mixologist.
   eventDisplayName?: string;
+  // Run in sample mode (mock data) even if an event snapshot is stored. The
+  // snapshot stays in Sync untouched, so switching this off needs no refetch.
+  useMockData?: boolean;
   sipPhoneAddress?: string;
   // Enabled guest languages, default first (codes from i18n/).
   languages?: string[];

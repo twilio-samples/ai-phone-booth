@@ -22,7 +22,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ServerResponse } from "node:http";
 import { demo } from "twilio";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { menuNames } from "../../../agent.ts";
 import { resolvedConfig } from "../../../config.ts";
 import { mixologistAuthHeader, type MixologistEvent } from "../../../mixologist.ts";
@@ -215,11 +215,17 @@ export async function registerDemo(app: FastifyInstance): Promise<void> {
   // The read API follows the real one (twilio-labs/twilio-mixologist, "Read
   // API"): Basic auth (the header the booth sends for every Mixologist call)
   // and ?state=OPEN|CLOSED as the only query parameter.
+  // Edits made through /demo/mixologist/control are kept in a file next to the
+  // Sync state, so they survive the restart an /admin save triggers (as real
+  // Mixologist data would). /demo/reset throws them away.
+  const editsFile = process.env.DEMO_STATE_FILE ? `${process.env.DEMO_STATE_FILE}.mixologist-events` : null;
   const loadEvents = () =>
-    JSON.parse(readFileSync(new URL("./events.json", import.meta.url), "utf8")) as MixologistEvent[];
+    JSON.parse(readFileSync(editsFile && existsSync(editsFile) ? editsFile : new URL("./events.json", import.meta.url), "utf8")) as MixologistEvent[];
+  const saveEvents = () => { if (editsFile) writeFileSync(editsFile, JSON.stringify(mixologistEvents)); };
   let mixologistEvents = loadEvents();
   let mixologistDown = false;
   function resetMixologist() {
+    if (editsFile) rmSync(editsFile, { force: true });
     mixologistEvents = loadEvents();
     mixologistDown = false;
   }
@@ -251,13 +257,13 @@ export async function registerDemo(app: FastifyInstance): Promise<void> {
   });
 
   // Tests: make the fake fail (down), hide events (hidden slugs 404) or edit one.
-  // /demo/reset undoes all of it. Note an /admin save restarts the server, which
-  // also restores the events from events.json.
+  // /demo/reset undoes all of it. Edits and hidden events survive the restart an
+  // /admin save triggers; "down" does not.
   app.post("/demo/mixologist/control", async (req) => {
     const body = (req.body ?? {}) as {
       down?: boolean;
       hide?: string[];
-      edit?: { slug: string; title?: string; modifiers?: string[] };
+      edit?: { slug: string; title?: string; modifiers?: string[]; items?: MixologistEvent["items"] };
     };
     if (body.down !== undefined) mixologistDown = body.down;
     if (body.hide) mixologistEvents = mixologistEvents.filter((e) => !body.hide!.includes(e.slug));
@@ -265,6 +271,7 @@ export async function registerDemo(app: FastifyInstance): Promise<void> {
       const { slug, ...patch } = body.edit;
       mixologistEvents = mixologistEvents.map((e) => (e.slug === slug ? { ...e, ...patch } : e));
     }
+    if (body.hide || body.edit) saveEvents();
     return { down: mixologistDown, events: mixologistEvents.map((e) => e.slug) };
   });
 

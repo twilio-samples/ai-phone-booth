@@ -49,6 +49,27 @@ export function readSnapshot(stored: BoothConfig): EventSnapshot | null {
   };
 }
 
+export type SnapshotStatus = "up_to_date" | "changed" | "not_listed";
+
+/**
+ * Compares the event as Mixologist has it now with the stored snapshot: the
+ * mode, the items (title, short title, description, in order) and the
+ * modifiers. "not_listed" means Mixologist no longer offers the event.
+ */
+export function compareWithSnapshot(live: MixologistEvent | undefined, snapshot: EventSnapshot): SnapshotStatus {
+  if (!live) return "not_listed";
+  const same =
+    live.mode === snapshot.mode &&
+    live.items.length === snapshot.items.length &&
+    live.items.every((item, i) => {
+      const saved = snapshot.items[i];
+      return item.title === saved.title && item.shortTitle === saved.shortTitle && item.description === saved.description;
+    }) &&
+    live.modifiers.length === snapshot.modifiers.length &&
+    live.modifiers.every((m, i) => m === snapshot.modifiers[i]);
+  return same ? "up_to_date" : "changed";
+}
+
 /** What gets stored for an event just fetched from Mixologist. */
 export function snapshotFromEvent(event: MixologistEvent, now: Date = new Date()): EventSnapshot {
   return {
@@ -67,6 +88,7 @@ export function withSnapshot(stored: BoothConfig, snapshot: EventSnapshot | null
     ...(stored.attractMode !== undefined && { attractMode: stored.attractMode }),
     ...(stored.allowPhoneNumberOverride !== undefined && { allowPhoneNumberOverride: stored.allowPhoneNumberOverride }),
     ...(stored.eventDisplayName !== undefined && { eventDisplayName: stored.eventDisplayName }),
+    ...(stored.useMockData !== undefined && { useMockData: stored.useMockData }),
     ...(stored.sipPhoneAddress !== undefined && { sipPhoneAddress: stored.sipPhoneAddress }),
     ...(stored.languages !== undefined && { languages: stored.languages }),
     ...snapshot,
@@ -79,7 +101,10 @@ export function mergeBoothConfig(stored: BoothConfig) {
     ? stored.sipPhoneAddress
     : sipPhoneAddresses[0] ?? "";
 
-  const snapshot = readSnapshot(stored);
+  const savedSnapshot = readSnapshot(stored);
+  const useMockData = stored.useMockData === true;
+  // Mock data wins over a stored snapshot, which stays in Sync untouched.
+  const snapshot = useMockData ? null : savedSnapshot;
   const event = snapshot ?? {
     eventSlug: "",
     eventTitle: "",
@@ -95,9 +120,19 @@ export function mergeBoothConfig(stored: BoothConfig) {
     eventDisplayName: (stored.eventDisplayName ?? "").trim(),
     sipPhoneAddress,
     languages: resolveLanguages(stored.languages),
-    // True when no event snapshot is stored: the booth then runs the built-in
-    // sample menu and keeps orders in memory.
+    // True when no event snapshot is stored, or mock data is switched on: the
+    // booth then runs the built-in sample menu and keeps orders in memory.
     sampleMode: snapshot === null,
+    useMockData,
+    // The event saved in Sync, even while mock data hides it (for /admin).
+    savedEvent: savedSnapshot && {
+      slug: savedSnapshot.eventSlug,
+      title: savedSnapshot.eventTitle,
+      syncedAt: savedSnapshot.mixologistSyncedAt,
+      mode: savedSnapshot.mode,
+      items: savedSnapshot.items,
+      modifiers: savedSnapshot.modifiers,
+    },
     ...event,
   };
 }

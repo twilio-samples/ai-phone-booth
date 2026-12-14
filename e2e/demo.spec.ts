@@ -284,18 +284,18 @@ test.describe("sample mode", () => {
   test("the fake Mixologist enforces the read API's auth and query rules", async ({ request }) => {
     expect((await request.get("/demo/mixologist/api/event")).status()).toBe(401);
     const auth = (credentials: string) => ({ Authorization: "Basic " + Buffer.from(credentials).toString("base64") });
-    expect((await request.get("/demo/mixologist/api/event", { headers: auth("demo:wrong:") })).status()).toBe(401);
-    // The header the booth sends: the auth string "demo:demo" with a colon added, as for orders.
-    const ok = await request.get("/demo/mixologist/api/event", { headers: auth("demo:demo:") });
+    expect((await request.get("/demo/mixologist/api/event", { headers: auth("demo:demo:") })).status()).toBe(401);
+    // The header the booth sends: base64 of MIXOLOGIST_AUTH as is. A trailing colon would be part of the password.
+    const ok = await request.get("/demo/mixologist/api/event", { headers: auth("demo:demo") });
     expect(ok.status()).toBe(200);
     const { events } = await ok.json();
     expect(events.map((e: { slug: string }) => e.slug)).toEqual(["morning-brew", "paused-cafe", "signal-bar", "smoothie-lab"]);
     expect(new Set(events.map((e: { mode: string }) => e.mode))).toEqual(new Set(["barista", "cocktail", "smoothie"]));
     expect(events.some((e: { state: string }) => e.state === "CLOSED")).toBe(true);
-    expect((await request.get("/demo/mixologist/api/event?state=CLOSED", { headers: auth("demo:demo:") })).status()).toBe(200);
-    expect((await request.get("/demo/mixologist/api/event?state=ENDED", { headers: auth("demo:demo:") })).status()).toBe(400);
-    expect((await request.get("/demo/mixologist/api/event?foo=1", { headers: auth("demo:demo:") })).status()).toBe(400);
-    expect((await request.get("/demo/mixologist/api/event/nope", { headers: auth("demo:demo:") })).status()).toBe(404);
+    expect((await request.get("/demo/mixologist/api/event?state=CLOSED", { headers: auth("demo:demo") })).status()).toBe(200);
+    expect((await request.get("/demo/mixologist/api/event?state=ENDED", { headers: auth("demo:demo") })).status()).toBe(400);
+    expect((await request.get("/demo/mixologist/api/event?foo=1", { headers: auth("demo:demo") })).status()).toBe(400);
+    expect((await request.get("/demo/mixologist/api/event/nope", { headers: auth("demo:demo") })).status()).toBe(404);
   });
 });
 
@@ -336,7 +336,11 @@ test.describe("/admin", () => {
     ]);
 
     await page.locator("#eventSlug").selectOption("morning-brew");
-    await expect(page.locator("#eventSummary")).toContainText("5 items, 3 options");
+    // The live menu is previewed before anything is applied.
+    await expect(page.locator("#eventPreview")).toContainText("Matcha Latte");
+    await expect(page.locator("#eventPreview")).toContainText("Oat milk, Soy milk, Extra shot");
+    await expect(page.locator("#menuNotice")).toContainText("Not applied yet");
+    await expect(page.locator("#eventSummary")).toContainText(ITEM); // the booth still runs the sample menu
     await page.locator("#applyBtn").click();
     await expect(page.locator("#statusMsg")).toHaveText("Saved — restarting server to apply changes…");
 
@@ -420,13 +424,173 @@ test.describe("/admin", () => {
     expect((await missing.json()).errors.eventSlug).toContain("not available any more");
   });
 
+  test("Use mock data runs the sample menu over the saved event, keeps the event, and switching it off restores it", async ({ page, request }) => {
+    const saved = (await adminGet(request)).config;
+    expect(saved).toMatchObject({ sampleMode: false, eventSlug: "morning-brew", useMockData: false });
+    await expect(async () => {
+      await page.goto("/admin");
+      await expect(page.locator("#useMockData")).toBeAttached();
+    }).toPass();
+    await expect(page.locator("#sampleBanner")).toBeHidden();
+
+    // On: apply restarts the booth into sample mode.
+    await page.locator("label.switch:has(#useMockData)").click();
+    await expect(page.locator("#eventSlug")).toBeDisabled();
+    await expect(page.locator("#refreshBtn")).toBeDisabled();
+    await expect(page.locator("#eventPreview")).toContainText("using mock data");
+    await page.locator("#applyBtn").click();
+    await expect(page.locator("#sampleBanner")).toBeVisible({ timeout: 45_000 });
+    await expect(page.locator("#sampleReason")).toContainText("Mock data is switched on");
+    await expect(page.locator("#useMockData")).toBeChecked();
+    await expect(page.locator("#eventSlug")).toHaveValue("morning-brew"); // the saved event is kept and shown
+    await expect(page.locator("#eventSlug")).toBeDisabled();
+    await expect(page.locator("#refreshBtn")).toBeDisabled();
+
+    const now = (await adminGet(request)).config;
+    expect(now).toMatchObject({ sampleMode: true, useMockData: true, mode: "barista", eventSlug: "" });
+    expect(now.savedEvent).toMatchObject({ slug: "morning-brew", modifiers: saved.modifiers, syncedAt: saved.mixologistSyncedAt });
+    await expect.poll(() => brandText(request)).toBe("Twilio Cafe");
+
+    // The sample menu is in force: orders are numbered in memory, and the event's items are refused.
+    const order = (data: object) => request.post("/api/beans/order", { data });
+    expect((await order({ item: "Cortado", modifiers: [] })).status()).toBe(400);
+    expect(await (await order({ item: ITEM, modifiers: [MILK] })).json()).toEqual({ orderNumber: 1 });
+
+    // Refresh is refused with a clear 409, and Mixologist is not needed to save.
+    await control(request, { down: true });
+    const refresh = await request.post("/api/admin/mixologist/refresh", { headers: { Authorization: ADMIN_AUTH } });
+    expect(refresh.status()).toBe(409);
+    expect((await refresh.json()).error).toContain("mock data");
+    expect((await adminGet(request)).config.savedEvent.slug).toBe("morning-brew");
+
+    // Off again (with Mixologist down): the saved event is back without a refetch.
+    await page.goto("/admin");
+    await page.locator("label.switch:has(#useMockData)").click();
+    await expect(page.locator("#eventSlug")).toBeEnabled();
+    await page.locator("#applyBtn").click();
+    await expect(page.locator("#sampleBanner")).toBeHidden({ timeout: 45_000 });
+    await expect(page.locator("#useMockData")).not.toBeChecked();
+    await expect(page.locator("#eventSlug")).toHaveValue("morning-brew");
+    const back = (await adminGet(request)).config;
+    expect(back).toMatchObject({ sampleMode: false, useMockData: false, eventSlug: "morning-brew", modifiers: saved.modifiers });
+    expect(back.mixologistSyncedAt).toBe(saved.mixologistSyncedAt);
+  });
+
+  // Waits for the booth to restart, by its start time (/health).
+  const startedAt = async (request: APIRequestContext) => {
+    try {
+      return ((await (await request.get("/health")).json()) as { startedAt: string }).startedAt;
+    } catch {
+      return null; // restarting
+    }
+  };
+  const restartedSince = (request: APIRequestContext, before: string | null) =>
+    expect.poll(async () => { const now = await startedAt(request); return now !== null && now !== before; }, { timeout: 45_000 }).toBe(true);
+
+  test("the live menu is previewed on page load and follows the dropdown, without applying anything", async ({ page, request }) => {
+    const before = (await adminGet(request)).config;
+    await page.goto("/admin");
+
+    await expect(page.locator("#eventSlug")).toHaveValue("morning-brew");
+    const preview = page.locator("#eventPreview");
+    await expect(preview).toContainText("Morning Brew (morning-brew)");
+    for (const item of ["Espresso", "Cortado", "Flat White", "Cold Brew", "Matcha Latte"]) await expect(preview).toContainText(item);
+    await expect(preview).toContainText("Ceremonial matcha with steamed milk");
+    await expect(preview).toContainText("Oat milk, Soy milk, Extra shot");
+
+    await page.locator("#eventSlug").selectOption("signal-bar");
+    await expect(preview).toContainText("SIGNAL Bar (signal-bar)");
+    await expect(preview).toContainText("Shakerato Lovers");
+    await expect(preview).toContainText("none");
+    await expect(page.locator("#menuNotice")).toContainText("Not applied yet");
+    // What the booth runs is still the saved event.
+    await expect(page.locator("#eventSummary")).toContainText("Morning Brew (morning-brew)");
+
+    await page.locator("#eventSlug").selectOption("smoothie-lab");
+    await expect(preview).toContainText("Calma");
+
+    expect((await adminGet(request)).config).toEqual(before); // reading it changed nothing
+  });
+
+  test("a menu that changed in Mixologist is flagged on load until it is refreshed", async ({ page, request }) => {
+    // Start from a snapshot that matches Mixologist: refresh it.
+    await page.goto("/admin");
+    let before = await startedAt(request);
+    await page.locator("#refreshBtn").click();
+    await expect(page.locator("#statusMsg")).toHaveText("Refreshed — restarting server to apply changes…");
+    await restartedSince(request, before);
+    await page.goto("/admin");
+    await expect(page.locator("#menuNotice")).toHaveText("Up to date with Mixologist.");
+    await expect(page.locator("#refreshBtn")).not.toHaveClass(/needs-refresh/);
+
+    // Someone edits the event in Mixologist.
+    const live = await (await request.get("/demo/mixologist/api/event/morning-brew", {
+      headers: { Authorization: "Basic " + Buffer.from("demo:demo").toString("base64") },
+    })).json();
+    await control(request, {
+      edit: {
+        slug: "morning-brew",
+        modifiers: ["Oat milk"],
+        items: live.items.map((i: { description: string }, n: number) => (n === 0 ? { ...i, description: "A double shot, now in a bigger cup" } : i)),
+      },
+    });
+
+    // Reloading shows the live menu and the notice, but applies nothing.
+    await page.goto("/admin");
+    await expect(page.locator("#menuNotice")).toHaveText("The menu changed in Mixologist since the last sync. Click refresh to apply it.");
+    await expect(page.locator("#refreshBtn")).toHaveClass(/needs-refresh/);
+    await expect(page.locator("#eventPreview")).toContainText("A double shot, now in a bigger cup");
+    await expect(page.locator("#eventPreview")).not.toContainText("Soy milk");
+    await expect(page.locator("#eventSummary")).toContainText("Soy milk"); // still running the old menu
+    await expect(page.locator("#eventSummary")).not.toContainText("A double shot");
+    expect((await adminGet(request)).config.modifiers).toEqual(["Oat milk", "Soy milk", "Extra shot"]);
+
+    // The refresh button pulls it in, and the notice goes.
+    before = await startedAt(request);
+    await page.locator("#refreshBtn").click();
+    await restartedSince(request, before);
+    await page.goto("/admin");
+    await expect(page.locator("#menuNotice")).toHaveText("Up to date with Mixologist.");
+    await expect(page.locator("#refreshBtn")).not.toHaveClass(/needs-refresh/);
+    await expect(page.locator("#eventSummary")).toContainText("A double shot, now in a bigger cup");
+    expect((await adminGet(request)).config.savedEvent.modifiers).toEqual(["Oat milk"]);
+  });
+
+  test("with mock data on, the sample menu is the running menu and there is no preview", async ({ page, request }) => {
+    const { config } = await adminGet(request);
+    const res = await adminSave(request, { ...config, eventSlug: config.savedEvent.slug, useMockData: true });
+    expect(res.ok()).toBe(true);
+    await expect(async () => {
+      await page.goto("/admin");
+      await expect(page.locator("#sampleReason")).toContainText("Mock data is switched on");
+    }).toPass({ timeout: 45_000 });
+
+    await expect(page.locator("#eventSummary")).toContainText("Sample menu (mock data)");
+    await expect(page.locator("#eventSummary")).toContainText(ITEM);
+    await expect(page.locator("#eventSlug")).toBeDisabled();
+    await expect(page.locator("#menuNotice")).toHaveText("");
+    await expect(page.locator("#refreshBtn")).not.toHaveClass(/needs-refresh/);
+
+    // Back to the event for the tests after this one.
+    await page.locator("label.switch:has(#useMockData)").click();
+    await page.locator("#applyBtn").click();
+    await expect(page.locator("#sampleBanner")).toBeHidden({ timeout: 45_000 });
+  });
+
   test("the event list API reports each event's mode and counts, paused ones included", async ({ request }) => {
     const res = await request.get("/api/admin/mixologist/events", { headers: { Authorization: ADMIN_AUTH } });
     expect(res.status()).toBe(200);
-    const { configured, events } = await res.json();
+    const json = await res.json();
+    const { configured, events } = json;
     expect(configured).toBe(true);
-    expect(events).toContainEqual({ slug: "paused-cafe", title: "Paused Cafe", state: "CLOSED", mode: "barista", itemCount: 2, modifierCount: 1 });
-    expect(events).toContainEqual({ slug: "signal-bar", title: "SIGNAL Bar", state: "OPEN", mode: "cocktail", itemCount: 3, modifierCount: 0 });
+    const bySlug = (slug: string) => events.find((e: { slug: string }) => e.slug === slug);
+    expect(bySlug("paused-cafe")).toMatchObject({ title: "Paused Cafe", state: "CLOSED", mode: "barista", itemCount: 2, modifierCount: 1, modifiers: ["Oat milk"] });
+    expect(bySlug("paused-cafe").items.map((i: { title: string }) => i.title)).toEqual(["Americano", "Iced Latte"]);
+    expect(bySlug("signal-bar")).toMatchObject({ title: "SIGNAL Bar", state: "OPEN", mode: "cocktail", itemCount: 3, modifierCount: 0, modifiers: [] });
+    expect(bySlug("signal-bar").items[0]).toEqual({ title: "Irish Lovers", shortTitle: "Irish", description: expect.stringContaining("Jameson") });
+    // The saved event, and whether its snapshot still matches the live menu.
+    expect(json.saved).toMatchObject({ slug: "morning-brew" });
+    expect(["up_to_date", "changed"]).toContain(json.saved.status);
 
     await control(request, { down: true });
     const down = await request.get("/api/admin/mixologist/events", { headers: { Authorization: ADMIN_AUTH } });

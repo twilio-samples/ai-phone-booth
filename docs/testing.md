@@ -12,7 +12,7 @@ All three run in CI on every pull request, and none of them need credentials.
 
 - **`pnpm typecheck`** also keeps the offline demo honest; see [Keeping the demo in step with the app](#keeping-the-demo-in-step-with-the-app).
 - **`pnpm test:e2e`** has two Playwright projects. `app` runs the real server with dummy credentials, mocking the network calls the pages make. `demo` runs [the offline demo](#offline-demo-no-credentials) on port 8932 and plays whole calls through it: every [scenario](#scenarios), attract mode, sample mode, the `/admin` event picker and its restarts, and the DEMO badge. It uses `DEMO_UNCOMMITTED=1`, so a local run tests your working tree, not just the last commit. Playwright never reuses a demo that's already running; if port 8932 is taken it says so, instead of silently testing old code.
-- **Events in the e2e tests.** Neither project takes the event from env vars (there are none). The `app` server has no Sync access at all (`SKIP_SYNC_CONFIG_FETCH`), so it runs in [sample mode](../CONFIGURATION.md#sample-mode) and its `/admin` page tests mock the admin API. The `demo` project starts in sample mode too (`DEMO_EVENT` is empty) and then picks events from the fake Mixologist through `/admin`, against the in-memory Sync stand-in: apply, refresh, a failing Mixologist, an event that is gone.
+- **Events in the e2e tests.** Neither project takes the event from env vars (there are none). The `app` server has no Sync access at all (`SKIP_SYNC_CONFIG_FETCH`), so it runs in [sample mode](../CONFIGURATION.md#sample-mode) and its `/admin` page tests mock the admin API. The `demo` project starts in sample mode too (`DEMO_EVENT` is empty) and then picks events from the fake Mixologist through `/admin`, against the in-memory Sync stand-in: apply, refresh, a failing Mixologist, an event that is gone, the live menu preview and its "menu changed" notice, and the "Use mock data" toggle.
 - A local `.env` can't leak into either project. `loadEnv.ts` reads `.env` from the working directory and lets it override everything, so the `app` server starts from `e2e/` (which has none), and the demo runs in a worktree (which has none either).
 
 ## Offline demo (no credentials)
@@ -67,7 +67,8 @@ While the server runs you can switch scenario without a restart, which is how th
 curl -X POST localhost:8000/demo/scenario -H 'content-type: application/json' -d '{"scenario":"busy"}'
 curl -X POST localhost:8000/demo/reset    # forget all calls and go back to $DEMO_SCENARIO
 curl localhost:8000/demo/calls             # the calls the app placed, with their TwiML URL
-# make the fake Mixologist fail, hide an event, or change an event's modifiers (undone by /demo/reset)
+# make the fake Mixologist fail, hide an event, or change an event's modifiers or items (edits survive the restart
+# of an /admin save, and are undone by /demo/reset)
 curl -X POST localhost:8000/demo/mixologist/control -H 'content-type: application/json' -d '{"down":true}'
 curl -X POST localhost:8000/demo/mixologist/control -H 'content-type: application/json' -d '{"edit":{"slug":"morning-brew","modifiers":["Oat milk"]}}'
 ```
@@ -77,7 +78,7 @@ curl -X POST localhost:8000/demo/mixologist/control -H 'content-type: applicatio
 1. **Happy path.** Tap **Tap to Start**. The call page shows the transcript, ticks off all three tasks, and fills in the memory panel. After the hang-up you land on the summary page, which says "Generating summary…" for 10 seconds before showing the result.
 2. **Failed call.** Run with `DEMO_SCENARIO=busy`. The app retries twice, about 5-8 seconds apart, and then the start page shows the error.
 3. **Stats.** `/stats` counts the demo calls, since they're in the in-memory Sync.
-4. **Admin.** Without `DEMO_EVENT` the page shows the sample-mode banner. Pick an event, for example Smoothie Lab, and apply: the server restarts with that event's persona and menu, as it does in production, and the banner goes. Change an event with the `control` call above and click **Refresh from Mixologist** to see the snapshot update; make the fake fail first to see the error and that the saved event stays.
+4. **Admin.** Without `DEMO_EVENT` the page shows the sample-mode banner. Pick an event, for example Smoothie Lab, and apply: the server restarts with that event's persona and menu, as it does in production, and the banner goes. Change an event with the `control` call above and reload `/admin`: the live preview shows the new menu and a "menu changed" notice, and the refresh icon is highlighted; click it to pull the change in. Make the fake fail first to see the error and that the saved event stays.
 5. **Languages.** Pick another language in the switch on the start page. The pages, and the first message in the call transcript (the welcome greeting), follow. `/demo/calls` shows the TwiML URL the call was placed with, `.../twiml-localized?lang=es`. The scripted caller's lines and the canned summary stay English: the real booth's Olivia would also reply in the chosen language. In `/admin`, untick languages to see the switch disappear, or move one to the top to make it the default.
 
 Demo calls never reach OpenAI, so the agent's prompt and tools aren't exercised here. To test those, use a real call (see [Local development](../README.md#4-local-development)).

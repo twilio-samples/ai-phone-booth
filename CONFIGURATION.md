@@ -36,6 +36,7 @@ The event, its mode, menu and modifiers come from [Mixologist](https://github.co
 - **Pick an event** in `/admin`. The dropdown lists Mixologist's open and paused events (a paused one is marked "(paused)"). You send only the event's slug: on Apply the server fetches the event itself and saves a snapshot (slug, title, mode, items, modifiers and when it was synced) in the Sync config document.
 - **Refresh from Mixologist** re-reads the selected event after it was edited in Mixologist, rewrites the snapshot and restarts. If Mixologist is unreachable or the event is gone, you get the error and the saved snapshot stays as it was.
 - **Mixologist is only contacted** when you pick an event, refresh, or open `/admin` (for the dropdown). Starting the server and taking calls never contact it, so a Mixologist outage does not affect a running booth (apart from order submission).
+- **A live preview, never applied by itself.** Every time `/admin` loads (and when you pick another event in the dropdown) it shows two read-only blocks: *Running now* (the saved snapshot, or the sample menu) and *Live in Mixologist* (the selected event's items with descriptions, and its modifiers, from the same list the dropdown uses). If the selected event is the saved one, the live menu is compared with the snapshot (mode, items and modifiers): when it changed you get "The menu changed in Mixologist since the last sync. Click refresh to apply it." and the refresh button is highlighted; otherwise "Up to date with Mixologist." Only the refresh button (or Apply with another event) re-fetches the event on the server and changes what the booth runs. If the list cannot be loaded, the saved snapshot is shown as the running menu, with the error.
 - **The mode is the persona.** Mixologist's mode is used as is:
 
   | Mode | Role | Venue | Icon |
@@ -52,14 +53,16 @@ Documents saved by an older version of this app may still contain `drinkType`, `
 
 ### Sample mode
 
+**Use mock data** (a toggle in the Mixologist block of `/admin`, saved as `useMockData` in the Sync config document) puts the booth in sample mode even when an event is saved. The saved snapshot stays untouched in Sync, so switching the toggle off brings the event back without a refetch. While it is on, the event picker and the refresh button are disabled, Apply does not contact Mixologist, and `POST /api/admin/mixologist/refresh` answers 409. The toggle works when Mixologist is not configured or unreachable. Like the other settings, it applies after saving, with the usual restart.
+
 When no event snapshot is stored — a fresh deploy, no event picked yet, Mixologist not configured, or only a legacy document — the booth runs in **sample mode** instead of failing:
 
 - It is a `barista` booth with a built-in menu of five coffees (Espresso, Cappuccino, Flat White, Americano, Iced Latte) and three milk options as modifiers (Whole milk, Oat milk, Almond milk); see [`sampleMode.ts`](sampleMode.ts). The same validation applies as for a real event.
 - Orders are **not sent anywhere**. Each is appended to an in-memory list and its number is its position in that list: the first order is `1`, the second `2`, and so on. The list is lost on restart and is not saved to Sync. Each sample order is also logged to the console.
-- `/admin` shows a "Sample mode: orders are not sent anywhere" banner with the reason (no event selected, Mixologist not configured, or no events available).
+- `/admin` shows a "Sample mode: orders are not sent anywhere" banner with the reason (no event selected, Mixologist not configured, no events available, or mock data switched on; `sampleModeReason` in `GET /api/admin/config` is `no_event_selected`, `mixologist_not_configured` or `mock_data_enabled`).
 - It needs no `MIXOLOGIST_*` variables.
 
-Sample mode applies only when no snapshot is stored. A booth with an event never falls back to it: a failed refresh keeps the old snapshot. (If Twilio Sync cannot be read at startup, the server retries and then fails to start, rather than coming up as a sample booth.)
+Sample mode applies only when no snapshot is stored, or when mock data is switched on on purpose. A booth with an event never falls back to it: a failed refresh keeps the old snapshot. (If Twilio Sync cannot be read at startup, the server retries and then fails to start, rather than coming up as a sample booth.)
 
 ## Languages
 
@@ -124,7 +127,7 @@ The order number returned in the response is read back to the caller. In [sample
 
 ### Mixologist credentials
 
-`MIXOLOGIST_AUTH` is the `user:password` of an `admin` or `mixologist` login in Mixologist (the `kiosk` role cannot use the read API). Every request to Mixologist, the order POST and the event reads alike, builds its `Authorization` header in one place (`mixologistAuthHeader` in `mixologist.ts`), in the format orders have always used. The reads are sent only by the booth's backend, never by the browser, and use at most `?state=OPEN|CLOSED` (Mixologist answers 400 to anything else).
+`MIXOLOGIST_AUTH` is the `user:password` of an `admin` or `mixologist` login in Mixologist (the `kiosk` role cannot use the read API). Every request to Mixologist, the order POST and the event reads alike, builds its `Authorization` header in one place (`mixologistAuthHeader` in `mixologist.ts`): HTTP Basic with `base64("user:password")` and no trailing colon, which Mixologist would count as part of the password. The reads are sent only by the booth's backend, never by the browser, and use at most `?state=OPEN|CLOSED` (Mixologist answers 400 to anything else).
 
 ## Knowledge base
 

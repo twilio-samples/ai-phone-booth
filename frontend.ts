@@ -11,10 +11,11 @@ import twilio from "twilio";
 import { welcomeGreetingFor, setCallLanguage, forgetCallLanguage, boothMode, drinkIcon, venueLabel, menuNames } from "./agent.ts";
 import { updateCallTracker, getSyncItem, SYNC_MAP_NAME, SYNC_ITEM_TTL, getBoothConfigOrThrow, writeBoothConfig, readRetryEntry, writeRetryEntry, deleteRetryEntry, type CallTrackerItem, type CintelSummary } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
-import { mergeBoothConfig, readSnapshot, snapshotFromEvent, withSnapshot } from "./boothConfig.ts";
+import { compareWithSnapshot, mergeBoothConfig, readSnapshot, type SnapshotStatus, snapshotFromEvent, withSnapshot } from "./boothConfig.ts";
 import { heroImageForMode } from "./heroImage.ts";
-import { getEvent, isMixologistConfigured, listEvents, MixologistError, type MixologistEvent } from "./mixologist.ts";
+import { getEvent, isMixologistConfigured, listEvents, MixologistError, toEventListEntry, type MixologistEvent } from "./mixologist.ts";
 import { placeOrder } from "./orders.ts";
+import { SAMPLE_BOOTH } from "./sampleMode.ts";
 import { nextRetryDelayMs, shouldRetryCall } from "./callRetry.ts";
 import { escapeHtml } from "./html.ts";
 import { eventProblem, eventSlugToFetch, validateAdminConfig, type EventResolution } from "./adminConfigValidation.ts";
@@ -588,8 +589,10 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
     const supportedLanguages = SUPPORTED_LANGUAGES.map((code) => ({ code, name: LANGUAGE_NAMES[code] }));
     // Why the booth is in sample mode (null when an event is selected). The page
     // adds "no events available" itself once it has asked Mixologist for the list.
-    const sampleModeReason = !config.sampleMode ? null : mixologistConfigured ? "no_event_selected" : "mixologist_not_configured";
-    return { config, activeCalls, sipPhoneAddresses, supportedLanguages, mixologist: { configured: mixologistConfigured }, sampleModeReason };
+    const sampleModeReason = !config.sampleMode ? null
+      : config.useMockData ? "mock_data_enabled"
+      : mixologistConfigured ? "no_event_selected" : "mixologist_not_configured";
+    return { config, activeCalls, sipPhoneAddresses, supportedLanguages, mixologist: { configured: mixologistConfigured }, sampleModeReason, sampleMenu: { items: SAMPLE_BOOTH.items, modifiers: SAMPLE_BOOTH.modifiers } };
   });
 
   // ── POST /api/admin/terminateActiveCalls (hang up + mark failed) ──────────
@@ -629,13 +632,18 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
     if (!isMixologistConfigured()) return { configured: false, events: [] };
     try {
       const events = await listEvents();
-      return {
-        configured: true,
-        events: events.map((e) => ({
-          slug: e.slug, title: e.title, state: e.state, mode: e.mode,
-          itemCount: e.items.length, modifierCount: e.modifiers.length,
-        })),
-      };
+      // How the saved event's snapshot compares with Mixologist right now (a Sync
+      // read only; null if there is no saved event or Sync cannot be read).
+      let saved: { slug: string; status: SnapshotStatus } | null = null;
+      try {
+        const snapshot = readSnapshot(await getBoothConfigOrThrow());
+        if (snapshot) {
+          saved = { slug: snapshot.eventSlug, status: compareWithSnapshot(events.find((e) => e.slug === snapshot.eventSlug), snapshot) };
+        }
+      } catch (err) {
+        console.error("[admin] Failed to read booth config for the menu comparison:", err);
+      }
+      return { configured: true, events: events.map(toEventListEntry), saved };
     } catch (err) {
       return mixologistFailure(reply, err);
     }
@@ -667,7 +675,8 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
     const storedSnapshot = readSnapshot(stored);
 
     let event: EventResolution = { status: "unchanged" };
-    const slug = eventSlugToFetch(body, storedSnapshot?.eventSlug);
+    // With mock data on, Mixologist is not contacted and the stored snapshot is kept.
+    const slug = body.useMockData === true ? null : eventSlugToFetch(body, storedSnapshot?.eventSlug);
     if (slug) {
       try {
         event = { status: "fetched", event: await getEvent(slug) };
@@ -708,6 +717,9 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
     } catch (err) {
       console.error("[admin] Failed to read booth config:", err);
       return reply.code(502).send({ success: false, error: "Could not read the booth config from Twilio Sync." });
+    }
+    if (stored.useMockData === true) {
+      return reply.code(409).send({ success: false, kind: "mock_data", error: "The booth is using mock data. Turn it off (and apply) to refresh from Mixologist." });
     }
     const snapshot = readSnapshot(stored);
     if (!snapshot) {

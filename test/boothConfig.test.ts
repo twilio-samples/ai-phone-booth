@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mergeBoothConfig, readSnapshot, snapshotFromEvent, withSnapshot } from "../boothConfig.ts";
+import { compareWithSnapshot, mergeBoothConfig, readSnapshot, snapshotFromEvent, withSnapshot } from "../boothConfig.ts";
 import { SAMPLE_ITEMS, SAMPLE_MODIFIERS } from "../sampleMode.ts";
 import type { BoothConfig } from "../sync.ts";
 
@@ -48,6 +48,8 @@ describe("mergeBoothConfig", () => {
       sipPhoneAddress: "",
       languages: ["en"],
       sampleMode: true,
+      useMockData: false,
+      savedEvent: null,
       eventSlug: "",
       eventTitle: "",
       mode: "barista",
@@ -77,6 +79,33 @@ describe("mergeBoothConfig", () => {
       sampleMode: false,
       ...SNAPSHOT,
       eventDisplayName: "Berlin",
+    });
+  });
+
+  describe("useMockData", () => {
+    it("runs the sample menu even though a snapshot is stored, and reports the saved event", () => {
+      const result = mergeBoothConfig({ ...SNAPSHOT, useMockData: true });
+      expect(result).toMatchObject({ sampleMode: true, useMockData: true, eventSlug: "", mode: "barista" });
+      expect(result.items).toEqual([...SAMPLE_ITEMS]);
+      expect(result.modifiers).toEqual([...SAMPLE_MODIFIERS]);
+      expect(result.savedEvent).toEqual({
+        slug: "signal-berlin", title: "SIGNAL Berlin", syncedAt: SNAPSHOT.mixologistSyncedAt,
+        mode: "cocktail", items: SNAPSHOT.items, modifiers: SNAPSHOT.modifiers,
+      });
+    });
+
+    it("returns to the stored event when switched off, with no refetch", () => {
+      const result = mergeBoothConfig({ ...SNAPSHOT, useMockData: false });
+      expect(result).toMatchObject({ sampleMode: false, useMockData: false, eventSlug: "signal-berlin", mode: "cocktail" });
+    });
+
+    it("defaults to off, and only a real true switches it on", () => {
+      expect(mergeBoothConfig({ ...SNAPSHOT }).useMockData).toBe(false);
+      expect(mergeBoothConfig({ ...SNAPSHOT, useMockData: "true" as never }).sampleMode).toBe(false);
+    });
+
+    it("withSnapshot keeps the flag and the snapshot", () => {
+      expect(withSnapshot({ ...SNAPSHOT, useMockData: true }, SNAPSHOT)).toEqual({ useMockData: true, ...SNAPSHOT });
     });
   });
 
@@ -202,5 +231,37 @@ describe("snapshot helpers", () => {
     const next = { ...SNAPSHOT, eventSlug: "other" };
     expect(withSnapshot(stored, next)).toEqual({ attractMode: true, languages: ["en"], ...next });
     expect(withSnapshot(stored, null)).toEqual({ attractMode: true, languages: ["en"] });
+  });
+});
+
+describe("compareWithSnapshot", () => {
+  const snapshot = readSnapshot(SNAPSHOT)!;
+  const live = (over: object = {}) => ({
+    slug: "signal-berlin", title: "SIGNAL Berlin", state: "OPEN" as const, mode: "cocktail" as const,
+    items: SNAPSHOT.items.map((i) => ({ ...i })), modifiers: [...SNAPSHOT.modifiers], ...over,
+  });
+
+  it("is up to date when mode, items and modifiers match (the title and state do not matter)", () => {
+    expect(compareWithSnapshot(live(), snapshot)).toBe("up_to_date");
+    expect(compareWithSnapshot(live({ title: "Renamed", state: "CLOSED" }), snapshot)).toBe("up_to_date");
+  });
+
+  it("sees a changed description, title, short title, added or removed item, or order", () => {
+    const [a, b] = SNAPSHOT.items;
+    expect(compareWithSnapshot(live({ items: [{ ...a, description: "new" }, b] }), snapshot)).toBe("changed");
+    expect(compareWithSnapshot(live({ items: [{ ...a, title: "New" }, b] }), snapshot)).toBe("changed");
+    expect(compareWithSnapshot(live({ items: [{ ...a, shortTitle: "New" }, b] }), snapshot)).toBe("changed");
+    expect(compareWithSnapshot(live({ items: [a] }), snapshot)).toBe("changed");
+    expect(compareWithSnapshot(live({ items: [b, a] }), snapshot)).toBe("changed");
+  });
+
+  it("sees changed modifiers and a changed mode", () => {
+    expect(compareWithSnapshot(live({ modifiers: [] }), snapshot)).toBe("changed");
+    expect(compareWithSnapshot(live({ modifiers: ["Extra shot", "No ice"] }), snapshot)).toBe("changed");
+    expect(compareWithSnapshot(live({ mode: "barista" }), snapshot)).toBe("changed");
+  });
+
+  it("reports an event Mixologist no longer lists", () => {
+    expect(compareWithSnapshot(undefined, snapshot)).toBe("not_listed");
   });
 });

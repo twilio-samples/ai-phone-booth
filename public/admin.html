@@ -182,6 +182,27 @@
   }
   .secondary-btn:hover { border-color: var(--accent); }
   .secondary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+  }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .subsection-label {
+    margin: 28px 0 14px;
+    padding-top: 22px;
+    border-top: 1px solid rgba(255,255,255,0.1);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted, #8a93a6);
+  }
   .event-summary {
     display: grid;
     grid-template-columns: max-content 1fr;
@@ -194,6 +215,21 @@
   .event-summary dt { color: var(--muted); }
   .event-summary dd { color: var(--text); margin: 0; }
   .event-summary .item-desc { color: var(--muted); }
+  .menu-heading {
+    margin-top: 6px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--muted);
+  }
+  .menu-notice { font-size: 13px; color: var(--muted); }
+  .menu-notice.changed { color: var(--yellow); }
+  .menu-notice.current { color: var(--green); }
+  .icon-btn.needs-refresh {
+    border-color: var(--yellow);
+    color: var(--yellow);
+    box-shadow: 0 0 0 3px rgba(245,200,66,0.2);
+  }
   .mixologist-error { font-size: 13px; color: var(--red); min-height: 16px; }
 
   .apply-bar {
@@ -290,20 +326,6 @@
     <div class="section-label">Event</div>
 
     <div class="field">
-      <div class="field-label">Mixologist Event</div>
-      <div class="event-row">
-        <select class="select-input" id="eventSlug"></select>
-        <button type="button" class="secondary-btn" id="refreshBtn">Refresh from Mixologist</button>
-      </div>
-      <div class="field-hint">The event's mode, menu and options come from Mixologist, so orders always match. Picking another event loads it when you apply. Refresh re-reads the current event after it was edited in Mixologist.</div>
-      <div class="field-error" id="eventSlugError"></div>
-      <div class="mixologist-error" id="mixologistError" role="alert"></div>
-    </div>
-
-    <dl class="event-summary" id="eventSummary"></dl>
-    <div class="field-hint" id="lastSynced"></div>
-
-    <div class="field">
       <div class="field-label">Event Display Name</div>
       <input class="text-input" id="eventDisplayName" placeholder="WeAreDevelopers World Congress" />
       <div class="field-hint">Spoken in the welcome greeting and system prompt. Free text, never filled in from Mixologist. Leave blank to omit any event mention.</div>
@@ -322,6 +344,47 @@
       <select class="select-input" id="defaultLanguage"></select>
       <div class="field-hint">Shown first, and used for guests who haven't picked one.</div>
     </div>
+
+    <div class="subsection-label">Mixologist</div>
+
+    <div class="toggle-row">
+      <div class="toggle-text">
+        <div class="field-label">Use mock data</div>
+        <div class="field-hint">Run the built-in sample menu instead of the Mixologist event. Orders are not sent anywhere. The saved event is kept.</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="useMockData" />
+        <span class="switch-track"></span>
+      </label>
+    </div>
+
+    <div class="field">
+      <div class="field-label">Mixologist Event</div>
+      <div class="event-row">
+        <select class="select-input" id="eventSlug"></select>
+        <button type="button" class="secondary-btn icon-btn" id="refreshBtn"
+                title="Refresh from Mixologist: re-read the selected event after it was edited there"
+                aria-label="Refresh from Mixologist">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+            <path d="M3 21v-5h5" />
+            <path d="M3 12A9 9 0 0 1 18.5 5.8L21 8" />
+            <path d="M21 3v5h-5" />
+          </svg>
+        </button>
+      </div>
+      <div class="field-hint">The event's mode, menu and options come from Mixologist, so orders always match. Picking another event loads it when you apply. The refresh button re-reads the current event after it was edited in Mixologist.</div>
+      <div class="field-error" id="eventSlugError"></div>
+      <div class="mixologist-error" id="mixologistError" role="alert"></div>
+    </div>
+
+    <div class="menu-heading">Running now</div>
+    <dl class="event-summary" id="eventSummary"></dl>
+    <div class="field-hint" id="lastSynced"></div>
+
+    <div class="menu-heading">Live in Mixologist</div>
+    <dl class="event-summary" id="eventPreview"></dl>
+    <div class="menu-notice" id="menuNotice" role="status"></div>
   </div>
 
   <div class="apply-bar">
@@ -426,6 +489,9 @@ let storedConfig = null;      // the saved config, from /api/admin/config
 let mixologistEvents = [];    // the dropdown's events, from /api/admin/mixologist/events
 let mixologistConfigured = true;
 let sampleModeReason = null;
+let eventsLoadError = null;
+
+const mockDataOn = () => document.getElementById('useMockData').checked;
 
 function eventLabel(e) {
   return `${e.title} (${e.slug})${e.state === 'CLOSED' ? ' (paused)' : ''}`;
@@ -441,6 +507,7 @@ function renderSampleBanner(eventsEmpty) {
   if (!storedConfig.sampleMode) return;
   const reasons = {
     mixologist_not_configured: 'Mixologist is not configured (set MIXOLOGIST_BASE_URL and MIXOLOGIST_AUTH), so there are no events to pick.',
+    mock_data_enabled: 'Mock data is switched on in the Mixologist settings. The saved event is kept and comes back when you switch it off.',
     no_event_selected: eventsEmpty ? 'Mixologist has no events available.' : 'No event is selected.',
   };
   document.getElementById('sampleReason').textContent = reasons[sampleModeReason] ?? '';
@@ -448,7 +515,8 @@ function renderSampleBanner(eventsEmpty) {
 
 function renderEventSelect(loadError) {
   const select = document.getElementById('eventSlug');
-  const current = storedConfig.sampleMode ? '' : storedConfig.eventSlug;
+  const saved = storedConfig.savedEvent;
+  const current = saved ? saved.slug : '';
   const options = [];
   if (!mixologistConfigured) {
     options.push('<option value="">Mixologist not configured</option>');
@@ -457,7 +525,7 @@ function renderEventSelect(loadError) {
     // The saved event stays selectable even when Mixologist no longer lists it
     // (or could not be reached), so saving other settings keeps it.
     if (current && !mixologistEvents.some((e) => e.slug === current)) {
-      options.push(`<option value="${escapeHtml(current)}">${escapeHtml(`${storedConfig.eventTitle} (${current})${loadError ? '' : ' (no longer listed in Mixologist)'}`)}</option>`);
+      options.push(`<option value="${escapeHtml(current)}">${escapeHtml(`${saved.title} (${current})${loadError ? '' : ' (no longer listed in Mixologist)'}`)}</option>`);
     }
     for (const e of mixologistEvents) {
       options.push(`<option value="${escapeHtml(e.slug)}">${escapeHtml(eventLabel(e))}</option>`);
@@ -465,42 +533,72 @@ function renderEventSelect(loadError) {
   }
   select.innerHTML = options.join('');
   select.value = current;
-  select.disabled = !mixologistConfigured;
-  document.getElementById('refreshBtn').disabled = !mixologistConfigured || storedConfig.sampleMode;
+  select.disabled = !mixologistConfigured || mockDataOn();
+  document.getElementById('refreshBtn').disabled = !mixologistConfigured || !saved || mockDataOn();
 }
 
-function renderEventSummary() {
-  const dl = document.getElementById('eventSummary');
-  const selected = document.getElementById('eventSlug').value;
-  const stored = storedConfig.sampleMode ? '' : storedConfig.eventSlug;
+function menuRows(menu) {
   const row = (term, html) => `<dt>${term}</dt><dd>${html}</dd>`;
-
-  if (selected && selected !== stored) {
-    const e = mixologistEvents.find((x) => x.slug === selected);
-    dl.innerHTML = e
-      ? row('Mode', escapeHtml(e.mode)) + row('Menu', `${e.itemCount} item${e.itemCount === 1 ? '' : 's'}, ${e.modifierCount} option${e.modifierCount === 1 ? '' : 's'}`) +
-        row('', 'Loaded from Mixologist when you apply.')
-      : '';
-    document.getElementById('lastSynced').textContent = '';
-    return;
-  }
-
-  const modifiers = storedConfig.modifiers.length
-    ? storedConfig.modifiers.map(escapeHtml).join(', ')
-    : '<span class="item-desc">none</span>';
-  const items = storedConfig.items.map((i) =>
+  const items = menu.items.map((i) =>
     `<div>${escapeHtml(i.title)}${i.description ? ` <span class="item-desc">— ${escapeHtml(i.description)}</span>` : ''}</div>`
   ).join('');
-  dl.innerHTML =
-    row('Event', storedConfig.sampleMode ? 'Sample menu' : escapeHtml(`${storedConfig.eventTitle} (${storedConfig.eventSlug})`)) +
-    row('Mode', escapeHtml(storedConfig.mode)) +
-    row('Items', items) +
-    row('Modifiers', modifiers);
+  return row('Mode', escapeHtml(menu.mode)) + row('Items', items) +
+    row('Modifiers', menu.modifiers.length ? menu.modifiers.map(escapeHtml).join(', ') : '<span class="item-desc">none</span>');
+}
 
+// How the saved event compares with Mixologist right now, from the events list.
+let savedStatus = null;   // { slug, status: 'up_to_date' | 'changed' | 'not_listed' } or null
+
+// Two read-only blocks: what the booth is running (the saved event, or the
+// sample menu), and the live menu of the selected event in Mixologist. Neither
+// applies anything: Apply and the refresh button do, on the server.
+function renderEventSummary() {
+  const running = document.getElementById('eventSummary');
+  const preview = document.getElementById('eventPreview');
+  const notice = document.getElementById('menuNotice');
   const synced = document.getElementById('lastSynced');
-  if (storedConfig.sampleMode) synced.textContent = '';
-  else if (storedConfig.mixologistSyncedAt) synced.textContent = `Last synced from Mixologist: ${new Date(storedConfig.mixologistSyncedAt).toLocaleString()}`;
-  else synced.textContent = 'Not synced yet.';
+  const refreshBtn = document.getElementById('refreshBtn');
+  const selected = document.getElementById('eventSlug').value;
+  const saved = storedConfig.savedEvent;
+  const sample = { mode: 'barista', ...storedConfig.sampleMenu };
+  const setNotice = (kind, text) => { notice.className = `menu-notice ${kind}`; notice.textContent = text; };
+  refreshBtn.classList.remove('needs-refresh');
+  synced.textContent = '';
+  setNotice('', '');
+  preview.innerHTML = '';
+
+  const mock = mockDataOn();
+  const runningMenu = mock || !saved ? sample : saved;
+  running.innerHTML = (mock || !saved
+    ? `<dt>Event</dt><dd>${mock ? 'Sample menu (mock data)' : 'Sample menu'}</dd>`
+    : `<dt>Event</dt><dd>${escapeHtml(`${saved.title} (${saved.slug})`)}</dd>`) + menuRows(runningMenu);
+
+  if (mock) {
+    preview.innerHTML = `<dt></dt><dd>The booth is using mock data: the built-in sample menu. Orders are kept in memory and not sent to Mixologist.${storedConfig.useMockData ? '' : ' (Applies when you save.)'}</dd>`;
+    return;
+  }
+  if (saved && saved.syncedAt) synced.textContent = `Last synced from Mixologist: ${new Date(saved.syncedAt).toLocaleString()}`;
+  if (!mixologistConfigured || eventsLoadError) return; // the running menu is the saved snapshot; the error is shown above
+
+  const live = mixologistEvents.find((x) => x.slug === selected);
+  if (!selected) {
+    setNotice('', 'Pick an event to preview its menu.');
+    return;
+  }
+  if (!live) {
+    setNotice('changed', 'Mixologist no longer lists this event. The booth keeps running the saved menu.');
+    return;
+  }
+  preview.innerHTML = `<dt>Event</dt><dd>${escapeHtml(`${live.title} (${live.slug})`)}</dd>` + menuRows(live);
+
+  if (!saved || selected !== saved.slug) {
+    setNotice('', 'Not applied yet. This event is loaded from Mixologist when you apply.');
+  } else if (savedStatus && savedStatus.slug === saved.slug && savedStatus.status === 'changed') {
+    setNotice('changed', 'The menu changed in Mixologist since the last sync. Click refresh to apply it.');
+    refreshBtn.classList.add('needs-refresh');
+  } else {
+    setNotice('current', 'Up to date with Mixologist.');
+  }
 }
 
 async function loadMixologistEvents() {
@@ -512,10 +610,12 @@ async function loadMixologistEvents() {
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       mixologistConfigured = data.configured;
       mixologistEvents = data.events;
+      savedStatus = data.saved ?? null;
     } catch (err) {
       loadError = `Could not load events from Mixologist: ${err.message ?? err}`;
     }
   }
+  eventsLoadError = loadError;
   setMixologistError(loadError);
   renderEventSelect(loadError);
   renderSampleBanner(!loadError && mixologistConfigured && mixologistEvents.length === 0);
@@ -559,10 +659,10 @@ async function init() {
     loadingState.textContent = 'Failed to load config.';
     return;
   }
-  const { config, activeCalls: n, sipPhoneAddresses, supportedLanguages: supported, mixologist, sampleModeReason: reason } = await res.json();
+  const { config, activeCalls: n, sipPhoneAddresses, supportedLanguages: supported, mixologist, sampleModeReason: reason, sampleMenu } = await res.json();
   supportedLanguages = supported;
   activeCalls = n;
-  storedConfig = config;
+  storedConfig = { ...config, sampleMenu };
   startedAtBefore = await serverStartedAt();
   mixologistConfigured = !!mixologist?.configured;
   sampleModeReason = reason;
@@ -581,6 +681,7 @@ async function init() {
   ).join('');
   sipSelect.value = config.sipPhoneAddress;
   document.getElementById('eventDisplayName').value = config.eventDisplayName;
+  document.getElementById('useMockData').checked = !!config.useMockData;
 
   const enabled = config.languages ?? [];
   document.getElementById('languages').innerHTML = supportedLanguages.map(({ code, name }) =>
@@ -595,6 +696,10 @@ async function init() {
   document.getElementById('eventDisplayName').addEventListener('input', validateAll);
   document.getElementById('eventSlug').addEventListener('change', () => {
     setFieldError('eventSlug', null);
+    renderEventSummary();
+  });
+  document.getElementById('useMockData').addEventListener('change', () => {
+    renderEventSelect(eventsLoadError);
     renderEventSummary();
   });
   document.getElementById('refreshBtn').addEventListener('click', refreshFromMixologist);
@@ -627,6 +732,7 @@ async function applyChanges() {
     attractMode: document.getElementById('attractMode').checked,
     allowPhoneNumberOverride: document.getElementById('allowPhoneNumberOverride').checked,
     sipPhoneAddress: document.getElementById('sipPhoneAddress').value,
+    useMockData: mockDataOn(),
     eventSlug: document.getElementById('eventSlug').value,
     eventDisplayName: document.getElementById('eventDisplayName').value.trim(),
     languages: selectedLanguages(),
