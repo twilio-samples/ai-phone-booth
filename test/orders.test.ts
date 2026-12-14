@@ -171,11 +171,22 @@ describe("placeOrder", () => {
       expect(sampleOrders()).toHaveLength(0);
     });
 
-    it("still returns N/A when Mixologist fails, as before", async () => {
+    it("fails the order, so the agent can apologise, when Mixologist errors or is unreachable", async () => {
       fetchMock.mockResolvedValue(new Response("nope", { status: 500 }));
-      expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: true, orderNumber: "N/A" });
+      expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: false, status: 502 });
       fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-      expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: true, orderNumber: "N/A" });
+      expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: false, status: 502 });
+    });
+
+    it("gives the request a timeout and trims the credentials like the read calls", async () => {
+      process.env.MIXOLOGIST_BASE_URL = " https://mix.example.com/\n";
+      process.env.MIXOLOGIST_AUTH = "booth:s3cret\n";
+      fetchMock.mockResolvedValue(new Response(JSON.stringify({ key: 7 }), { status: 201 }));
+      expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: true, orderNumber: 7 });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("https://mix.example.com/api/order");
+      expect(init.headers.Authorization).toBe(mixologistAuthHeader("booth:s3cret"));
+      expect(init.signal).toBeInstanceOf(AbortSignal);
     });
 
     it("does not fall back to sample mode when Mixologist is not configured", async () => {

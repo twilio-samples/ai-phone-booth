@@ -8,7 +8,7 @@
 // In sample mode nothing leaves the process: the order is appended to the
 // in-memory list (sampleOrders.ts) and its number is returned.
 
-import { mixologistAuthHeader, type MenuItem } from "./mixologist.ts";
+import { mixologistAuthHeader, REQUEST_TIMEOUT_MS, type MenuItem } from "./mixologist.ts";
 import { recordSampleOrder } from "./sampleOrders.ts";
 
 export interface ActiveBooth {
@@ -67,8 +67,9 @@ export async function placeOrder(
     return { ok: true, orderNumber, item, modifiers };
   }
 
-  const base = process.env.MIXOLOGIST_BASE_URL;
-  const auth = process.env.MIXOLOGIST_AUTH;
+  // Trimmed like every other Mixologist call (see request() in mixologist.ts).
+  const base = process.env.MIXOLOGIST_BASE_URL?.trim();
+  const auth = process.env.MIXOLOGIST_AUTH?.trim();
   if (!base || !auth) {
     console.error("[order] MIXOLOGIST_BASE_URL / MIXOLOGIST_AUTH are not set, so the order cannot be sent.");
     return { ok: false, status: 503, error: "Orders cannot be sent right now." };
@@ -88,6 +89,14 @@ export async function placeOrder(
     },
   };
 
+  // A failed order must not look placed: the agent is told, apologises, and the
+  // order does not count as submitted (see executeTool in agent.ts).
+  const failed: OrderResult = {
+    ok: false,
+    status: 502,
+    error: "The order could not be sent to the bar right now. Apologise and ask the customer to try again in a moment or order at the counter.",
+  };
+
   let orderNumber: string | number = "N/A";
   try {
     const res = await fetch(`${base.replace(/\/$/, "")}/api/order`, {
@@ -97,15 +106,17 @@ export async function placeOrder(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const data = await res.json().catch(() => null) as { key?: string | number } | null;
-    if (res.ok) {
-      orderNumber = data?.key ?? orderNumber;
-    } else {
+    if (!res.ok) {
       console.error("[order] Mixologist error:", res.status, data);
+      return failed;
     }
+    orderNumber = data?.key ?? orderNumber;
   } catch (err) {
     console.error("[order] Mixologist fetch error:", err);
+    return failed;
   }
   return { ok: true, orderNumber, item, modifiers };
 }
