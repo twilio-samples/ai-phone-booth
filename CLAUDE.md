@@ -25,6 +25,8 @@ pnpm dev               # tsx server.ts
 
 The UI is at `http://localhost:8000`. `SIP_PHONE_ADDRESS` is a comma-separated list of E.164 numbers and/or SIP URIs; `/admin` picks which one is active (see `boothConfig.ts` and `sipAddresses.ts`).
 
+To run without any accounts or a SIP phone, use `scripts/demo/run.sh`: it runs the real app in a throwaway worktree with stand-ins from `scripts/demo/stubs/` (fake `twilio` package, in-memory Sync, scripted calls chosen by `DEMO_SCENARIO`). Keep demo-only code in `scripts/demo/`, not in the app's source files. If the app starts using a new Twilio SDK call, add it to `scripts/demo/stubs/twilio.js` and `twilio.d.ts`. `pnpm typecheck` fails until you do. The Playwright `demo` project runs against it; see `docs/testing.md`.
+
 ## Key design decisions
 
 - **OpenAI Responses API** (not Chat Completions): streaming WebSocket for low-latency voice. The WebSocket is pre-warmed before a call starts.

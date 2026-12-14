@@ -11,6 +11,7 @@
 		"reset-stats": "tsx scripts/reset-stats.ts",
 		"debug-sip-call": "tsx scripts/debug-sip-call.ts",
 		"reset-memory": "tsx scripts/reset-memory.ts",
+		"typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.demo.json",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"test:e2e": "playwright test"

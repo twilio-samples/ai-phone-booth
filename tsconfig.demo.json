@@ -1,0 +1,11 @@
+{
+  // Type-checks the app against the offline demo's `twilio` stand-in instead of
+  // the real SDK (see scripts/demo/stubs/twilio.d.ts), so an SDK call the demo
+  // doesn't implement fails the build, not a demo run.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": { "twilio": ["./scripts/demo/stubs/twilio"] }
+  },
+  "include": ["*.ts", "scripts/demo/stubs/demo.ts"],
+  "exclude": ["node_modules"]
+}

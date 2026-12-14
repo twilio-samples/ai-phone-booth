@@ -36,6 +36,30 @@ const TEST_ENV: Record<string, string> = {
   ATTRACT_DEV: "true",
   PORT: "8931",
   SKIP_SYNC_CONFIG_FETCH: "true",
+  // loadEnv() would otherwise let a developer's local .env override every
+  // value above (it uses dotenv's override mode).
+  SKIP_DOTENV: "true",
+};
+
+// The offline demo (scripts/demo/run.sh) on its own port: a fake `twilio`
+// package and in-memory Sync, so a full start → call → summary run needs no
+// credentials or SIP phone. DEMO_UNCOMMITTED=1 makes local runs test your
+// working tree rather than the last commit. Every DEMO_* variable is set
+// explicitly so one exported in your shell can't change the run. Short steps
+// and retry delays keep the scripted calls quick; the summary delay stays long
+// enough to see the page's loading state.
+const DEMO_PORT = 8932;
+const DEMO_ENV: Record<string, string> = {
+  DEMO_UNCOMMITTED: "1",
+  DEMO_PORT: String(DEMO_PORT),
+  DEMO_SCENARIO: "happy",
+  DEMO_DRINK_TYPE: "drinks",
+  DEMO_MENU_ITEMS: "",
+  DEMO_EVENT_DISPLAY_NAME: "",
+  DEMO_ATTRACT: "1",
+  DEMO_STEP_MS: "400",
+  DEMO_SUMMARY_DELAY_MS: "2000",
+  DEMO_RETRY_DELAY_MS: "300",
 };
 
 export default defineConfig({
@@ -45,14 +69,40 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: "list",
   use: {
-    baseURL: "http://localhost:8931",
     trace: "retain-on-failure",
   },
-  webServer: {
-    command: "npx tsx server.ts",
-    url: "http://localhost:8931/health",
-    reuseExistingServer: !process.env.CI,
-    env: TEST_ENV,
-    timeout: 30_000,
-  },
+  projects: [
+    {
+      name: "app",
+      testIgnore: /demo\.spec\.ts/,
+      use: { baseURL: "http://localhost:8931" },
+    },
+    {
+      name: "demo",
+      testMatch: /demo\.spec\.ts/,
+      // One shared in-memory demo server: the spec runs its tests in order.
+      fullyParallel: false,
+      use: { baseURL: `http://localhost:${DEMO_PORT}` },
+    },
+  ],
+  webServer: [
+    {
+      command: "npx tsx server.ts",
+      url: "http://localhost:8931/health",
+      reuseExistingServer: !process.env.CI,
+      env: TEST_ENV,
+      timeout: 30_000,
+    },
+    {
+      command: "scripts/demo/run.sh",
+      url: `http://localhost:${DEMO_PORT}/health`,
+      // Never reuse: a demo left running from another branch would silently
+      // test the wrong code. If the port is taken, Playwright says so.
+      reuseExistingServer: false,
+      env: DEMO_ENV,
+      timeout: 120_000,
+      // SIGTERM (not SIGKILL) so run.sh removes its worktree on the way out.
+      gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
+    },
+  ],
 });

@@ -39,6 +39,17 @@ The agent drives everything through OpenAI function calling:
 | `submit_order` | Places a drink order, forwards it to the order-fulfillment backend, and returns an order number |
 | `end_call` | Hangs up the call |
 
+## Try it offline
+
+`scripts/demo/run.sh` runs the real booth with stand-ins for everything external, so you can click through the whole flow with no accounts and no SIP phone:
+
+```bash
+pnpm install
+scripts/demo/run.sh
+```
+
+Open <http://localhost:8000> and tap **Tap to Start**. Each call plays a short scripted conversation (a drink question, a Twilio question and an order), then the summary page shows a canned result after 10 seconds. Set `DEMO_SCENARIO` to `busy`, `flaky`, `hangup` or `no-summary` to see other outcomes. `/admin` and `/stats` log in as `demo` / `demo`. [docs/testing.md](docs/testing.md) lists the options and what the stand-ins do.
+
 ## Setup
 
 ### 1. Phone numbers

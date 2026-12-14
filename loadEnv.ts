@@ -14,5 +14,8 @@ import { config } from "dotenv";
  * anything to load and the platform-provided env vars stand.
  */
 export function loadEnv(): void {
+  // The e2e suite and the offline demo set SKIP_DOTENV=true so a developer's
+  // local .env can't override the values they pin (persona, admin login, ...).
+  if (process.env.SKIP_DOTENV === "true") return;
   config({ override: true });
 }

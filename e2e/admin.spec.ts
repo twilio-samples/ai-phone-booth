@@ -95,7 +95,8 @@ test.describe("/admin page", () => {
 
   test("saves the selected SIP address", async ({ page }) => {
     await mockAdminConfigApi(page);
-    let savedPayload: Record<string, unknown> | null = null;
+    // Assigned inside the route callback below; the cast stops TS narrowing it to `null`.
+    let savedPayload = null as Record<string, unknown> | null;
     await page.route("**/api/admin/config", async (route) => {
       if (route.request().method() === "POST") {
         savedPayload = route.request().postDataJSON();
