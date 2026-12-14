@@ -97,7 +97,7 @@ export async function placeOrder(
     error: "The order could not be sent to the bar right now. Apologise and ask the customer to try again in a moment or order at the counter.",
   };
 
-  let orderNumber: string | number = "N/A";
+  let orderNumber: string | number;
   try {
     const res = await fetch(`${base.replace(/\/$/, "")}/api/order`, {
       method: "POST",
@@ -109,11 +109,13 @@ export async function placeOrder(
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const data = await res.json().catch(() => null) as { key?: string | number } | null;
-    if (!res.ok) {
+    // A 2xx without an order number (empty body, a proxy's HTML page) is not a
+    // placed order: there is nothing the guest could be given.
+    if (!res.ok || data?.key === undefined || data.key === null || data.key === "") {
       console.error("[order] Mixologist error:", res.status, data);
       return failed;
     }
-    orderNumber = data?.key ?? orderNumber;
+    orderNumber = data.key;
   } catch (err) {
     console.error("[order] Mixologist fetch error:", err);
     return failed;

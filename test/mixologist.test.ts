@@ -77,7 +77,6 @@ describe("parseEvent", () => {
     ["no slug", { ...EVENT, slug: undefined }],
     ["an empty slug", { ...EVENT, slug: " " }],
     ["no title", { ...EVENT, title: undefined }],
-    ["an unknown state", { ...EVENT, state: "ENDED" }],
     ["no state", { ...EVENT, state: undefined }],
     ["no mode", { ...EVENT, mode: undefined }],
     ["no items array", { ...EVENT, items: undefined }],
@@ -96,6 +95,19 @@ describe("parseEvent", () => {
 describe("parseEventList", () => {
   it("accepts a list", () => {
     expect(parseEventList({ events: [EVENT, { ...EVENT, slug: "b", mode: "barista" }] })).toHaveLength(2);
+  });
+
+  it("leaves out events that are neither open nor paused, instead of failing the list", () => {
+    const events = parseEventList({ events: [{ ...EVENT, slug: "a" }, { ...EVENT, slug: "b", state: "ENDED" }, { ...EVENT, slug: "c", state: "DRAFT" }] });
+    expect(events.map((e) => e.slug)).toEqual(["a"]);
+  });
+
+  it("names the state when a single event is not open or paused", () => {
+    expect(kindOf(() => parseEvent({ ...EVENT, state: "ENDED" }))).toBe("unexpected_state");
+  });
+
+  it("builds a header for credentials with non-Latin-1 characters", () => {
+    expect(mixologistAuthHeader("booth:pässword")).toBe(`Basic ${Buffer.from("booth:pässword", "utf8").toString("base64")}`);
   });
 
   it("accepts an empty list", () => {

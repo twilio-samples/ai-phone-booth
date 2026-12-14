@@ -178,6 +178,13 @@ describe("placeOrder", () => {
       expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: false, status: 502 });
     });
 
+    it("fails the order when Mixologist answers 2xx without an order number", async () => {
+      fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+      expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: false, status: 502 });
+      fetchMock.mockResolvedValue(new Response("<html>proxy</html>", { status: 200 }));
+      expect(await placeOrder(EVENT, { item: "Irish Lovers", modifiers: [] }, "CA1")).toMatchObject({ ok: false, status: 502 });
+    });
+
     it("gives the request a timeout and trims the credentials like the read calls", async () => {
       process.env.MIXOLOGIST_BASE_URL = " https://mix.example.com/\n";
       process.env.MIXOLOGIST_AUTH = "booth:s3cret\n";

@@ -698,7 +698,9 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
       return reply.code(500).send({ success: false, error: String(err) });
     }
 
-    reply.send({ success: true, restarting: true });
+    // With mock data on, a different event in the request is not saved; say so.
+    const eventIgnored = body.useMockData === true && eventSlugToFetch(body, storedSnapshot?.eventSlug) !== null;
+    reply.send({ success: true, restarting: true, ...(eventIgnored && { eventIgnored: true }) });
     // Give the response time to flush before the process exits. docker-compose's
     // restart:unless-stopped (or an equivalent supervisor in production) brings
     // the process back up, which re-reads the Sync doc we just wrote.

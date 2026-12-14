@@ -37,6 +37,7 @@ export type MixologistErrorKind =
   | "not_found"
   | "bad_request"
   | "unexpected_mode"
+  | "unexpected_state"
   | "malformed";
 
 export class MixologistError extends Error {
@@ -59,7 +60,8 @@ export const REQUEST_TIMEOUT_MS = 5000;
 // password exactly, so "user:password:" has the password "password:" and gets
 // a 401 (checked against Mixologist with the read API, twilio-mixologist#283).
 export function mixologistAuthHeader(auth: string): string {
-  return `Basic ${btoa(auth)}`;
+  // UTF-8, not btoa(): btoa throws on any character outside Latin-1.
+  return `Basic ${Buffer.from(auth, "utf8").toString("base64")}`;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -78,7 +80,13 @@ export function parseEvent(raw: unknown): MixologistEvent {
   const { slug, title, state, mode, items, modifiers } = raw;
   if (typeof slug !== "string" || !slug.trim()) throw malformed("missing slug");
   if (typeof title !== "string") throw malformed("missing title");
-  if (state !== "OPEN" && state !== "CLOSED") throw malformed("state is not OPEN or CLOSED");
+  if (typeof state !== "string") throw malformed("missing state");
+  if (state !== "OPEN" && state !== "CLOSED") {
+    throw new MixologistError(
+      "unexpected_state",
+      `Event "${slug}" is "${state}" in Mixologist; the booth can only use open or paused events.`,
+    );
+  }
   if (typeof mode !== "string") throw malformed("missing mode");
   if (!isMode(mode)) {
     throw new MixologistError(
@@ -115,8 +123,9 @@ export function parseEvent(raw: unknown): MixologistEvent {
   return { slug: slug.trim(), title: title.trim(), state, mode, items: parsedItems, modifiers: parsedModifiers };
 }
 
-// Validates the list response. An event in a mode this booth does not support
-// is left out (it simply is not selectable); any other malformed entry makes
+// Validates the list response. An event in a mode this booth does not support,
+// or in a state other than OPEN or CLOSED (draft, ended, ...), is left out (it
+// simply is not selectable); any other malformed entry makes
 // the whole response malformed.
 export function parseEventList(raw: unknown): MixologistEvent[] {
   if (!isRecord(raw) || !Array.isArray(raw.events)) throw malformed("no events list");
@@ -125,7 +134,7 @@ export function parseEventList(raw: unknown): MixologistEvent[] {
     try {
       events.push(parseEvent(entry));
     } catch (err) {
-      if (err instanceof MixologistError && err.kind === "unexpected_mode") continue;
+      if (err instanceof MixologistError && (err.kind === "unexpected_mode" || err.kind === "unexpected_state")) continue;
       throw err;
     }
   }
