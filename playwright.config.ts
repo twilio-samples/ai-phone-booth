@@ -85,7 +85,7 @@ export default defineConfig({
   webServer: [
     {
       // Started from e2e/ (the app only uses file-relative paths), because
-      // loadEnv() reads .env from the working directory and lets it override
+      // loadEnv.ts reads .env from the working directory and lets it override
       // every value above. e2e/ has no .env, so a developer's can't leak in.
       command: "npx tsx ../server.ts",
       cwd: "e2e",

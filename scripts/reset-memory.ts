@@ -1,6 +1,4 @@
-import { loadEnv } from "../loadEnv.ts";
-
-loadEnv();
+import "../loadEnv.ts";
 
 const phoneArg = process.argv[2];
 if (!phoneArg) {

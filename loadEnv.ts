@@ -1,7 +1,8 @@
 import { config } from "dotenv";
 
 /**
- * Load .env values, overriding any pre-existing shell-exported vars.
+ * Importing this module loads .env, overriding any pre-existing
+ * shell-exported vars.
  *
  * Some developers have TWILIO_ACCOUNT_SID / TWILIO_API_KEY / etc. exported
  * globally in their shell (via ~/.zshrc or a zsh dotenv plugin). Without
@@ -12,7 +13,10 @@ import { config } from "dotenv";
  * In production (Azure Container Apps) there is no .env in the image (see
  * .dockerignore), so `override: true` is safe — dotenv just doesn't find
  * anything to load and the platform-provided env vars stand.
+ *
+ * ES modules are evaluated once, in import order, so `import "./loadEnv.ts"`
+ * as the first import of every entry point (and of any module that reads
+ * process.env while it loads, like agent.ts and config.ts) guarantees .env is
+ * loaded before anything reads it, and only loaded once.
  */
-export function loadEnv(): void {
-  config({ override: true });
-}
+config({ override: true });
