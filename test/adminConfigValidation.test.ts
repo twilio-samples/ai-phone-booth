@@ -170,7 +170,7 @@ describe("validateAdminConfig", () => {
 
     it("rejects unsupported languages", () => {
       const result = validateAdminConfig({ ...VALID_BODY, languages: ["en", "klingon"] }, DEFAULT_OPTIONS);
-      expect(result.errors.languages).toBe("Languages must be from: en, en-au, de, es, fr.");
+      expect(result.errors.languages).toBe("Languages must be from: en, en-uk, en-au, de, es, fr.");
     });
 
     it("rejects duplicates", () => {

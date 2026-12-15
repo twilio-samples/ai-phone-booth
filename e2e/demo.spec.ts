@@ -147,7 +147,7 @@ test.describe("languages", () => {
 
   test("a guest picks Spanish: UI, call and greeting all follow", async ({ page, request }) => {
     await page.goto("/start");
-    await expect(page.locator(".lang-switch option")).toHaveText(["🇬🇧 English", "🇩🇪 Deutsch", "🇪🇸 Español", "🇫🇷 Français"]);
+    await expect(page.locator(".lang-switch option")).toHaveText(["🇺🇸 English", "🇩🇪 Deutsch", "🇪🇸 Español", "🇫🇷 Français"]);
     await page.locator(".lang-switch select").selectOption({ label: "🇪🇸 Español" });
     await expect(page).toHaveURL(/\/start\?lang=es$/);
     await expect(page.locator("#startBtn")).toHaveText("Toca para empezar");
@@ -278,7 +278,7 @@ test.describe("/admin", () => {
       await expect.poll(async () => /<html lang="de">/.test(await startHtml()), { timeout: 30_000 }).toBe(true);
       await page.goto("/start");
       await expect(page.locator("#startBtn")).toHaveText("Zum Starten tippen");
-      await expect(page.locator(".lang-switch option")).toHaveText(["🇩🇪 Deutsch", "🇬🇧 English"]);
+      await expect(page.locator(".lang-switch option")).toHaveText(["🇩🇪 Deutsch", "🇺🇸 English"]);
       await page.goto("/start?lang=fr"); // not enabled any more
       await expect(page.locator("html")).toHaveAttribute("lang", "de");
 

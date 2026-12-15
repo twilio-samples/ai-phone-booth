@@ -16,9 +16,10 @@ import { de } from "../i18n/de.ts";
 import { es } from "../i18n/es.ts";
 import { fr } from "../i18n/fr.ts";
 import { enAU } from "../i18n/en-au.ts";
+import { enUK } from "../i18n/en-uk.ts";
 import { VOICES } from "../voices.ts";
 
-const translations = { en, "en-au": enAU, de, es, fr } as Record<string, Record<string, string>>;
+const translations = { en, "en-uk": enUK, "en-au": enAU, de, es, fr } as Record<string, Record<string, string>>;
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("string files", () => {
@@ -174,7 +175,7 @@ describe("languageSwitchHtml", () => {
     expect(html).toContain('aria-label="Sprache"');
     expect([...html.matchAll(/value="([^"]+)"/g)].map((m) => m[1])).toEqual(["/start?lang=en", "/start?lang=de", "/start?lang=fr"]);
     expect(html).toContain('<option value="/start?lang=de" lang="de" selected>🇩🇪 Deutsch</option>');
-    expect(html).toContain("🇬🇧 English</option>");
+    expect(html).toContain("🇺🇸 English</option>");
     expect(html.match(/selected/g)).toHaveLength(1);
     expect(html).not.toContain("Español");
   });

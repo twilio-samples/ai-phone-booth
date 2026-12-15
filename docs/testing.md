@@ -38,7 +38,7 @@ Then open <http://localhost:8000>. `/admin` and `/stats` log in as **`demo` / `d
 | Option | Effect |
 | --- | --- |
 | `DEMO_SCENARIO=happy` | What the scripted call does; see [Scenarios](#scenarios) |
-| `DEMO_LANGUAGES=en,en-au,de,es,fr` | Enabled guest languages, default first. With more than one, the start page shows the language switch |
+| `DEMO_LANGUAGES=en,en-uk,en-au,de,es,fr` | Enabled guest languages, default first. With more than one, the start page shows the language switch |
 | `DEMO_UNCOMMITTED=1` | Include uncommitted and untracked changes (default: `HEAD` only) |
 | `DEMO_PORT=8000` | Port to listen on. The script exits with a message if it's taken |
 | `DEMO_DRINK_TYPE=coffee` | `coffee`, `smoothie` or `drinks` |

@@ -12,8 +12,10 @@
 import type { Language } from "./i18n/index.ts";
 
 export const VOICES: Record<Language, string> = {
-  // The original Olivia voice (a young British voice).
-  en: "ZF6FPAbjXT4488VcRRnw-v4",
+  // Jessica, "Playful, Bright, Warm" (American; one of ElevenLabs' premade voices).
+  en: "cgSgspJ2msm6clMCkdW9-v4",
+  // The original Olivia voice (a young British voice, listed as "Amelia").
+  "en-uk": "ZF6FPAbjXT4488VcRRnw-v4",
   // Charlotte, an Australian-accented voice, first set up for an event in Australia.
   "en-au": "aRlmTYIQo6Tlg5SlulGC-v4",
   // Ava, "Youthful, Authentic and Friendly".

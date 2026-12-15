@@ -24,7 +24,7 @@ test.describe("guest language switch", () => {
     await page.goto("/start");
 
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.locator(".lang-switch option")).toHaveText(["🇬🇧 English", "🇩🇪 Deutsch"]);
+    await expect(page.locator(".lang-switch option")).toHaveText(["🇺🇸 English", "🇩🇪 Deutsch"]);
     await expect(page.locator(".lang-switch select")).toHaveValue("/start?lang=en");
     await expect(page.locator("#startBtn")).toHaveText("Tap to Start");
   });

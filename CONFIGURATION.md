@@ -31,7 +31,7 @@ Every setting has an `.env` default (see `.env.example`). A subset of them — t
 
 Visit `/admin` (protected by `ADMIN_USER`/`ADMIN_PASS`) to change the following without editing `.env` or redeploying: attract mode, phone number override, which SIP address is active, drink type, event name, event display name, menu items, and the enabled languages. The page shows the current effective config and the number of active calls, validates input, writes it to the Sync document, and restarts the process to apply it.
 
-The page saves through `POST /api/admin/config`. That route validates the whole config on every save, so a script that calls it directly must send every field, including `languages` (a non-empty list, default first, from `en`, `en-au`, `de`, `es`, `fr`). A body without `languages` is rejected with "Pick at least one language."
+The page saves through `POST /api/admin/config`. That route validates the whole config on every save, so a script that calls it directly must send every field, including `languages` (a non-empty list, default first, from `en`, `en-uk`, `en-au`, `de`, `es`, `fr`). A body without `languages` is rejected with "Pick at least one language."
 
 ## Booth persona and menu
 
@@ -51,13 +51,14 @@ Macarena(Strawberry, Pineapple, Apple, Passion Fruit, Goji, Vanilla),La Isla Bon
 
 ## Languages
 
-`LANGUAGES` is a comma-separated list of the languages guests can choose between, default first (e.g. `LANGUAGES=de,en`). Supported: `en`, `en-au` (English with the Australian-accented voice), `de`, `es`, `fr`. It defaults to `en`, and `/admin` can change it at runtime (tick the languages, pick the default).
+`LANGUAGES` is a comma-separated list of the languages guests can choose between, default first (e.g. `LANGUAGES=de,en`). Supported: `en` (American voice), `en-uk` (British voice), `en-au` (Australian voice), `de`, `es`, `fr`. It defaults to `en`, and `/admin` can change it at runtime (tick the languages, pick the default).
 
-With more than one language enabled, the start page shows a language switch. The choice is passed along for the whole visit (`?lang=` on the start, call and summary pages) and does four things:
+With more than one language enabled, the start page shows a language switch. The choice is passed along for the whole visit (`?lang=` on the start, call and summary pages) and does five things:
 
 - **The pages** render in that language (the persona and venue names and the menu stay as they are).
 - **The call's welcome message** is spoken in it. The call is placed with a TwiML URL of `/twiml-localized?lang=<code>`, a route that builds the ConversationRelay TwiML with that language's greeting. It mirrors TAC's own `/twiml` route, including the Twilio signature check, and retries reuse the same URL.
-- **Olivia's voice** is the one set for that language in [`voices.ts`](voices.ts) (ElevenLabs, model v4): the original Olivia voice for English, an Australian-accented one for `en-au`, and one each for German, Spanish and French. The call's TwiML URL carries the language, so `/twiml-localized` picks the voice per call. To change a voice, edit `voices.ts`; the compiler requires one for every language.
+- **Olivia's voice** is the one set for that language in [`voices.ts`](voices.ts) (ElevenLabs, model v4): an American voice for `en`, the original (British) Olivia voice for `en-uk`, an Australian-accented one for `en-au`, and one each for German, Spanish and French. The three English variants use the same words. The call's TwiML URL carries the language, so `/twiml-localized` picks the voice per call. To change a voice, edit `voices.ts`; the compiler requires one for every language.
+- **What she hears** is recognised by Deepgram Flux (`transcriptionProvider` and `speechModel` in `server.ts`), with `language: "multi"`, so a guest can speak any of the enabled languages whatever the page language is. Twilio requires Deepgram for `multi`, and Flux's multilingual model covers English, German, Spanish and French.
 - **Olivia's replies** follow it. The language is stored on the call's Sync item, and on the first message Olivia's system prompt gets a line telling her to speak it (so a short reply like "Espresso" is not answered in English). She switches only if the guest clearly speaks another language. With a single language enabled the prompt is unchanged.
 
 What it does *not* do: the summary text comes from Conversation Intelligence as it writes it, and the venue, persona and menu names are not translated. Each guest starts again in the default language; nothing is remembered between visits.

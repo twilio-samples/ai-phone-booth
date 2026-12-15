@@ -11,17 +11,19 @@ import { escapeHtml } from "../html.ts";
 import { de } from "./de.ts";
 import { en, type StringKey } from "./en.ts";
 import { enAU } from "./en-au.ts";
+import { enUK } from "./en-uk.ts";
 import { es } from "./es.ts";
 import { fr } from "./fr.ts";
 
 export type { StringKey };
 
-export const SUPPORTED_LANGUAGES = ["en", "en-au", "de", "es", "fr"] as const;
+export const SUPPORTED_LANGUAGES = ["en", "en-uk", "en-au", "de", "es", "fr"] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
 
 // Each language's own name, as shown in the switch.
 export const LANGUAGE_NAMES: Record<Language, string> = {
   en: "English",
+  "en-uk": "English (UK)",
   "en-au": "English (Australia)",
   de: "Deutsch",
   es: "Español",
@@ -31,14 +33,15 @@ export const LANGUAGE_NAMES: Record<Language, string> = {
 // The flag shown next to each name in the switch. A flag stands for a country,
 // not a language; these are the usual picks.
 export const LANGUAGE_FLAGS: Record<Language, string> = {
-  en: "🇬🇧",
+  en: "🇺🇸",
+  "en-uk": "🇬🇧",
   "en-au": "🇦🇺",
   de: "🇩🇪",
   es: "🇪🇸",
   fr: "🇫🇷",
 };
 
-const STRINGS: Record<Language, Record<StringKey, string>> = { en, "en-au": enAU, de, es, fr };
+const STRINGS: Record<Language, Record<StringKey, string>> = { en, "en-uk": enUK, "en-au": enAU, de, es, fr };
 
 export const DEFAULT_LANGUAGES: Language[] = ["en"];
 

@@ -104,8 +104,11 @@ tac.onConversationEnded(({ session }) => {
 const conversationRelayConfig = {
   welcomeGreeting: WELCOME_GREETING,
   welcomeGreetingInterruptible: "any",
-  // transcriptionProvider: "Deepgram",
-  // speechModel: "flux",
+  // "multi" (the guest may speak any enabled language) needs Deepgram for speech
+  // to text; Flux is Deepgram's conversational model, with its own turn
+  // detection. Its multilingual variant covers en, de, es and fr.
+  transcriptionProvider: "Deepgram",
+  speechModel: "flux",
   language: "multi",
   elevenlabsTextNormalization: "on",
   ttsProvider: "ElevenLabs",
