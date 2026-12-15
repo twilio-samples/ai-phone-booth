@@ -4,6 +4,8 @@ An AI voice agent for phone calls powered by [Twilio Agent Connect (TAC)](https:
 
 The persona, menu, and most other booth-specific behavior are configurable per event rather than hardcoded — see [CONFIGURATION.md](CONFIGURATION.md) for the full list of options.
 
+The code under `scripts/demo/` is only for running the booth offline without any accounts; you can ignore it unless you want that. See [docs/testing.md](docs/testing.md).
+
 ## What it does
 
 - Initiates outbound calls to any phone number or SIP address, and automatically retries if the call comes back busy or no-answer
@@ -38,6 +40,17 @@ The agent drives everything through OpenAI function calling:
 | `complete_drink_question` | Logs an answered drink question |
 | `submit_order` | Places a drink order, forwards it to the order-fulfillment backend, and returns an order number |
 | `end_call` | Hangs up the call |
+
+## Try it offline
+
+`scripts/demo/run.sh` runs the real booth with stand-ins for everything external, so you can click through the whole flow with no accounts and no SIP phone:
+
+```bash
+pnpm install
+scripts/demo/run.sh
+```
+
+Open <http://localhost:8000> and tap **Tap to Start**. Each call plays a short scripted conversation (a drink question, a Twilio question and an order), then the summary page shows a canned result after 10 seconds. Set `DEMO_SCENARIO` to `busy`, `flaky`, `hangup` or `no-summary` to see other outcomes. `/admin` and `/stats` log in as `demo` / `demo`. [docs/testing.md](docs/testing.md) lists the options and what the stand-ins do.
 
 ## Setup
 

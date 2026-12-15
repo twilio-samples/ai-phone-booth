@@ -15,10 +15,8 @@
  * After the call, this script fetches Twilio's notifications and events for it
  * so you can see the exact SIP response codes and any callback errors.
  */
+import "../loadEnv.ts";
 import twilio from "twilio";
-import { loadEnv } from "../loadEnv.ts";
-
-loadEnv();
 
 const [, , sipAddress, baseUrlArg] = process.argv;
 if (!sipAddress) {
