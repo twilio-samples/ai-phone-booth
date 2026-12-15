@@ -15,14 +15,21 @@ import { en } from "../i18n/en.ts";
 import { de } from "../i18n/de.ts";
 import { es } from "../i18n/es.ts";
 import { fr } from "../i18n/fr.ts";
+import { enAU } from "../i18n/en-au.ts";
+import { VOICES } from "../voices.ts";
 
-const translations = { en, de, es, fr } as Record<string, Record<string, string>>;
+const translations = { en, "en-au": enAU, de, es, fr } as Record<string, Record<string, string>>;
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("string files", () => {
   it("covers every supported language, and nothing else", () => {
     expect(Object.keys(translations).sort()).toEqual([...SUPPORTED_LANGUAGES].sort());
     expect(Object.keys(LANGUAGE_NAMES).sort()).toEqual([...SUPPORTED_LANGUAGES].sort());
+  });
+
+  it("has a voice for every language, and nothing else", () => {
+    expect(Object.keys(VOICES).sort()).toEqual([...SUPPORTED_LANGUAGES].sort());
+    for (const [language, voice] of Object.entries(VOICES)) expect(voice.trim(), language).not.toBe("");
   });
 
   for (const language of SUPPORTED_LANGUAGES) {

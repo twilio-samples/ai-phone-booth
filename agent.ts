@@ -10,10 +10,10 @@ import type {
   ConversationSession,
   TACMemoryResponse,
 } from "twilio-agent-connect";
-import { getSyncItem, updateCallTracker, type CallTrackerItem } from "./sync.ts";
+import { updateCallTracker } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
 import { parseMenuItems } from "./menu.ts";
-import { conversationLanguageNote, isLanguage, welcomeGreeting, type Language } from "./i18n/index.ts";
+import { conversationLanguageNote, welcomeGreeting, type Language } from "./i18n/index.ts";
 
 // Fail fast if critical env vars contain invalid characters (e.g. newline from missing closing quote)
 for (const key of ["OPENAI_API_KEY", "TWILIO_API_KEY", "TWILIO_API_SECRET", "TWILIO_ACCOUNT_SID"]) {
@@ -297,8 +297,6 @@ interface ConversationState {
   getCallSid: () => string | undefined;
   pendingEndCall: boolean;
   orderSubmitted: boolean;
-  // The language the guest picked, read from the call tracker on the first message.
-  language?: Language;
 }
 
 const sessions = new Map<string, ConversationState>();
@@ -558,22 +556,23 @@ function extractMemoryLists(
   return { observations, summaries };
 }
 
-// The language the guest picked on the start page, stored on the call's tracker
-// item. Falls back to the default language if the call has none.
-async function guestLanguage(callSid: string | undefined): Promise<Language> {
-  const fallback = resolvedConfig.languages[0];
-  if (!callSid) return fallback;
-  try {
-    const item = await getSyncItem(callSid).fetch();
-    const stored = (item.data as CallTrackerItem).language;
-    return isLanguage(stored) ? stored : fallback;
-  } catch (err) {
-    console.error(`[${callSid}] reading the call language failed:`, err);
-    return fallback;
-  }
+// The language each call's guest picked on the start page, by call SID. Set by
+// frontend.ts when it places the call (and again for a retry's new call), so
+// handleMessage can read it synchronously: it must not wait on anything before
+// it records the message, or two messages close together could be handled out
+// of order. A call without an entry (say, after a restart) gets the default
+// language. The same value is also written to the call's Sync item, for the UI.
+const callLanguages = new Map<string, Language>();
+
+export function setCallLanguage(callSid: string, language: Language): void {
+  callLanguages.set(callSid, language);
 }
 
-export async function* handleMessage(
+export function forgetCallLanguage(callSid: string): void {
+  callLanguages.delete(callSid);
+}
+
+export function handleMessage(
   convId: string,
   message: string,
   memory: TACMemoryResponse | undefined,
@@ -581,8 +580,8 @@ export async function* handleMessage(
   getCallSid: () => string | undefined,
 ): AsyncGenerator<string> {
   let state = sessions.get(convId);
-  const language = state?.language ?? await guestLanguage(getCallSid());
-  state = sessions.get(convId); // the session may have been created while we waited
+  const callSid = getCallSid();
+  const language = (callSid && callLanguages.get(callSid)) || resolvedConfig.languages[0];
 
   // Only tell the model which language to speak when guests can pick one.
   const instructions = resolvedConfig.languages.length > 1
@@ -595,7 +594,6 @@ export async function* handleMessage(
   } else if (state.input.length === 0) {
     state.input.push({ role: "system", content: systemPrompt });
   }
-  state.language = language;
 
   const sid = state.getCallSid();
   if (sid) {
@@ -630,12 +628,14 @@ export async function* handleMessage(
   });
 
   dispatchNext(convId, state);
-  yield* drainStream(ctrl);
+  return drainStream(ctrl);
 }
 
 export function clearConversation(convId: string): void {
   const state = sessions.get(convId);
   if (state) {
+    const callSid = state.getCallSid();
+    if (callSid) callLanguages.delete(callSid);
     if (state.ws.readyState === WebSocket.OPEN) state.ws.close();
     sessions.delete(convId);
   }

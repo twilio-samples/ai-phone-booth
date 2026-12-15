@@ -8,7 +8,7 @@ import { fileURLToPath } from "url";
 import { join, dirname } from "path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import twilio from "twilio";
-import { welcomeGreetingFor, drinkLabel, drinkIcon, venueLabel, menuNames } from "./agent.ts";
+import { welcomeGreetingFor, setCallLanguage, forgetCallLanguage, drinkLabel, drinkIcon, venueLabel, menuNames } from "./agent.ts";
 import { updateCallTracker, getSyncItem, SYNC_MAP_NAME, SYNC_ITEM_TTL, getBoothConfig, writeBoothConfig, readRetryEntry, writeRetryEntry, deleteRetryEntry, type CallTrackerItem, type CintelSummary } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
 import { mergeBoothConfig } from "./boothConfig.ts";
@@ -18,10 +18,11 @@ import { escapeHtml } from "./html.ts";
 import { validateAdminConfig } from "./adminConfigValidation.ts";
 import { parseSipAddresses } from "./sipAddresses.ts";
 import {
-  LANGUAGE_NAMES, SUPPORTED_LANGUAGES, languageSwitchHtml, makeTranslator, menuSummary, resolveLanguage,
+  LANGUAGE_NAMES, SUPPORTED_LANGUAGES, isLanguage, languageSwitchHtml, makeTranslator, menuSummary, resolveLanguage,
   type Language, type StringKey, type Translator,
 } from "./i18n/index.ts";
 import { localizedTwimlUrl } from "./twiml.ts";
+import { publicOrigin } from "./publicUrl.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // A JS string literal that is safe to drop into an inline <script>.
@@ -69,12 +70,13 @@ function getTwilio() {
   return twilio(process.env.TWILIO_API_KEY!, process.env.TWILIO_API_SECRET!, { accountSid: process.env.TWILIO_ACCOUNT_SID! });
 }
 
+// The base URL handed to Twilio for webhooks. Built by publicOrigin(), the same
+// function /twiml-localized uses to check Twilio's signature (see publicUrl.ts).
 function getPublicBaseUrl(req: FastifyRequest): string {
-  const host = req.headers.host ?? "";
+  const { proto, host } = publicOrigin(req.headers);
   if (host.startsWith("localhost") || host.startsWith("127.")) {
     return process.env.NGROK_BASE_URL!;
   }
-  const proto = req.headers["x-forwarded-proto"] ?? "https";
   return `${proto}://${host}`;
 }
 
@@ -268,6 +270,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
         statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
       });
       callSid = call.sid;
+      setCallLanguage(callSid, language);
       await writeRetryEntry(callSid, {
         originalCallSid: callSid,
         retryCount: 0,
@@ -357,6 +360,10 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
           statusCallbackUrl: entry.statusCallbackUrl,
         });
         await deleteRetryEntry(callSid);
+        // The retry is a new call, and keeps the guest's language (the TwiML URL carries it).
+        const retryLanguage = new URL(entry.twimlUrl).searchParams.get("lang");
+        if (isLanguage(retryLanguage)) setCallLanguage(newCall.sid, retryLanguage);
+        forgetCallLanguage(callSid);
         console.log(`[callStatus] Retry call placed: ${newCall.sid}`);
       } catch (err) {
         console.error("[callStatus] Retry call failed:", err);
@@ -395,6 +402,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
       }
       await updateCallTracker(originalCallSid, patch);
       if (callStatus === "completed" || callStatus === "failed") await deleteRetryEntry(callSid);
+      if (["completed", "failed", "busy", "no-answer"].includes(callStatus)) forgetCallLanguage(callSid);
     }
 
     return { ok: true };
@@ -432,6 +440,7 @@ export async function registerFrontendRoutes(app: FastifyInstance): Promise<void
         statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
       });
       callSid = call.sid;
+      setCallLanguage(callSid, language);
       await writeRetryEntry(callSid, {
         originalCallSid: callSid,
         retryCount: 0,

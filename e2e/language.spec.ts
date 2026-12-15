@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { welcomeGreeting } from "../i18n/index.ts";
 import { postTwiml, welcomeGreetingOf } from "./twiml.ts";
+import { VOICES } from "../voices.ts";
 
 // The app project's server has LANGUAGES=en,de, DRINK_TYPE=drinks and no event
 // display name (see playwright.config.ts).
@@ -137,6 +138,7 @@ test.describe("POST /twiml-localized", () => {
     // Everything but the greeting is what TAC's own /twiml serves.
     expect(twiml).toContain('url="ws://localhost:8931/ws"');
     expect(twiml).toContain('ttsProvider="ElevenLabs"');
+    expect(twiml).toContain(`voice="${VOICES.de}"`); // the voice of the chosen language
     expect(twiml).toContain('language="multi"');
   });
 
