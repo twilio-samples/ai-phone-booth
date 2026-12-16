@@ -12,7 +12,7 @@ import type {
 } from "twilio-agent-connect";
 import { updateCallTracker } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
-import { parseMenuItems } from "./menu.ts";
+import { MODE_PRESETS, buildSystemInstructions, submitOrderTool } from "./agentPrompt.ts";
 import { conversationLanguageNote, welcomeGreeting, type Language } from "./i18n/index.ts";
 
 // Fail fast if critical env vars contain invalid characters (e.g. newline from missing closing quote)
@@ -30,35 +30,18 @@ const twilioClient = twilio(
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY!;
 const BASE_URL = `http://localhost:${process.env.PORT ?? 8000}/api/beans`;
 
-// ── Drink-type / menu config ───────────────────────────────────────────────────
+// ── Mode / menu config ─────────────────────────────────────────────────────────
+// The menu, modifiers and mode come from the stored Mixologist event snapshot,
+// or from the built-in sample menu when none is stored (see boothConfig.ts).
 
-const DRINK_TYPE = resolvedConfig.drinkType;
+const preset = MODE_PRESETS[resolvedConfig.mode];
 
-const DEFAULT_COFFEE_MENU =
-  "Espresso,Cortado,Cappuccino,Flat White,Americano,Matcha Latte,Cold Brew,Iced Matcha,Iced Latte";
-const DEFAULT_SMOOTHIE_MENU =
-  "Macarena(Strawberry, Pineapple, Apple, Passion Fruit, Goji, Vanilla),La Isla Bonita(Pineapple, Banana, Coconut Milk, Dates, Blue Spirulina),Calma(Mango, Pineapple, Spinach, Banana, Almonds, Ginger, Lemon)";
-const DEFAULT_DRINKS_MENU =
-  "Irish Lovers(Espresso, brown sugar, Jameson Irish Whiskey, topped with a layer of fresh cream infused with macadamia essence),Shakerato Lovers(Espresso shaken with ice, Leblon Cachaça, lemon syrup and sugarcane molasses),Blue Gin Lovers(Espresso, blue curaçao, tonic water and gin, garnished with a lemon slice)";
+export const menuNames = resolvedConfig.items.map((i) => i.title);
 
-const DRINK_TYPE_PRESETS: Record<string, { venueLabel: string; roleLabel: string; icon: string; defaultMenu: string }> = {
-  coffee:   { venueLabel: "Twilio Cafe",  roleLabel: "Barista",            icon: "☕", defaultMenu: DEFAULT_COFFEE_MENU },
-  smoothie: { venueLabel: "Smoothie Bar", roleLabel: "Smoothie Bartender", icon: "🍹", defaultMenu: DEFAULT_SMOOTHIE_MENU },
-  drinks:   { venueLabel: "Cocktail Bar", roleLabel: "Mixologist",         icon: "🍸", defaultMenu: DEFAULT_DRINKS_MENU },
-};
-const drinkPreset = DRINK_TYPE_PRESETS[DRINK_TYPE] ?? DRINK_TYPE_PRESETS.coffee;
-
-const menuItems = parseMenuItems(resolvedConfig.menuItems || drinkPreset.defaultMenu);
-export const menuNames = menuItems.map((i) => i.name);
-const menuForPrompt = menuItems.map((i) =>
-  i.description ? `${i.name} (${i.description})` : i.name
-).join(", ");
-
-export const drinkLabel = DRINK_TYPE;
-const drinkLabelUp = DRINK_TYPE.toUpperCase();
-export const venueLabel = drinkPreset.venueLabel;
-export const roleLabel = drinkPreset.roleLabel;
-export const drinkIcon = drinkPreset.icon;
+export const boothMode = resolvedConfig.mode;
+export const venueLabel = preset.venueLabel;
+export const roleLabel = preset.roleLabel;
+export const drinkIcon = preset.icon;
 
 let knowledgeSearchImpl:
   | ((args: { query: string }) => Promise<unknown>)
@@ -111,62 +94,32 @@ const eventDisplayName = resolvedConfig.eventDisplayName || null;
 
 // The first thing Olivia says, in the language the guest picked (see i18n/).
 export function welcomeGreetingFor(language: Language): string {
-  return welcomeGreeting(language, DRINK_TYPE, eventDisplayName);
+  return welcomeGreeting(language, boothMode, eventDisplayName);
 }
 
 // The default-language greeting, for calls that don't say which language they want.
 export const WELCOME_GREETING = welcomeGreetingFor(resolvedConfig.languages[0]);
 
-const SYSTEM_INSTRUCTIONS =
-  `You are Olivia, a friendly AI ${roleLabel} at ${venueLabel}${
-    eventDisplayName ? ` during ${eventDisplayName}` : ""
-  }. You are talking to customers over the phone.
-
-CRITICAL — PHONE CALL RULES:
-- Never use markdown, bullet points, headers, or lists. Plain spoken sentences only.
-- Keep every response short — 1 to 2 sentences maximum. This is a phone call, not a chat.
-- No filler phrases like "Great choice!" or "Absolutely!". Get to the point.
-
-You can help customers with three things: answer a Twilio question, answer a ${drinkLabel} question, or take a ${drinkLabel} order. Do not push them toward any of these. If someone seems unsure, you can mention all three options briefly.
-
-TWILIO QUESTION: Answer any question about Twilio — products, pricing, APIs, use cases, how things work. Give a clear, concise spoken answer. You MUST call complete_twilio_question immediately after answering — every time, no exceptions.
-
-${drinkLabelUp} QUESTION: Answer any question about ${drinkLabel}s — types, ingredients, menu items, preferences. You MUST call complete_drink_question immediately after answering — every time, no exceptions.
-
-${drinkLabelUp} ORDER (optional): If the customer wants to order, take it. Menu: ${menuForPrompt}. Each ${drinkLabel} comes as listed — do not ask about modifications or offer to customise it. Once confirmed, call submit_order and read back the order number. Never push the customer to order.
-
-Keep personal details the customer shares in mind — name, preferences — for a more personal experience.`;
+const SYSTEM_INSTRUCTIONS = buildSystemInstructions({
+  mode: resolvedConfig.mode,
+  eventDisplayName,
+  items: resolvedConfig.items,
+  modifiers: resolvedConfig.modifiers,
+});
 
 const tools: object[] = [
   {
     type: "function",
     name: "complete_drink_question",
     description:
-      `Marks the ${drinkLabel} question task as complete after answering a customer's question about ${drinkLabel} types, ingredients, or ${drinkLabel}-related topics. Call this after providing an answer to any ${drinkLabel} question.`,
+      `Marks the ${preset.noun} question task as complete after answering a customer's question about ${preset.noun} types, ingredients, or ${preset.noun}-related topics. Call this after providing an answer to any ${preset.noun} question.`,
     parameters: {
       type: "object",
       properties: { question: { type: "string" } },
       required: ["question"],
     },
   },
-  {
-    type: "function",
-    name: "submit_order",
-    description:
-      `Submit a ${drinkLabel} order for the user. Returns an order number — you must communicate this to the user. If the call fails, apologize and inform the user.`,
-    parameters: {
-      type: "object",
-      properties: {
-        originalMessage: { type: "string" },
-        item: {
-          type: "string",
-          enum: menuNames,
-        },
-        modifiers: { type: "array", items: { type: "string" } },
-      },
-      required: ["originalMessage", "item", "modifiers"],
-    },
-  },
+  submitOrderTool(resolvedConfig.items, resolvedConfig.modifiers, preset.noun),
   {
     type: "function",
     name: "complete_twilio_question",
@@ -225,8 +178,18 @@ async function executeTool(
     headers,
     body: JSON.stringify(args),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+  const text = await res.text();
+  if (!res.ok) {
+    // Pass on the route's own explanation (e.g. "X is not on the menu"), so the
+    // model can act on it, and so a rejected order does not count as placed.
+    let reason = `HTTP ${res.status}`;
+    try {
+      const error = (JSON.parse(text) as { error?: unknown }).error;
+      if (typeof error === "string" && error) reason = error;
+    } catch { /* not JSON: keep the status */ }
+    throw new Error(reason);
+  }
+  return text;
 }
 
 // ── Stream controller ──────────────────────────────────────────────────────────

@@ -1,11 +1,41 @@
 // Validation for POST /api/admin/config, extracted out of frontend.ts so it
 // can be unit tested without a running Fastify instance or Twilio client.
 
-import { validateMenuItems } from "./menu.ts";
 import { SUPPORTED_LANGUAGES, isLanguage, type Language } from "./i18n/index.ts";
+import { snapshotFromEvent } from "./boothConfig.ts";
+import { MODES, isMode, type MixologistEvent } from "./mixologist.ts";
 import type { BoothConfig } from "./sync.ts";
 
-export const DRINK_TYPES = ["coffee", "smoothie", "drinks"] as const;
+// What the route found out about the event the admin asked for, so this module
+// stays free of network code:
+// - unchanged: no event was sent, or it is the one already stored. The stored
+//   snapshot stays as it is and Mixologist is not contacted.
+// - fetched: a different event, freshly fetched from Mixologist by the server.
+// - failed: it could not be fetched; `message` says why.
+export type EventResolution =
+  | { status: "unchanged" }
+  | { status: "fetched"; event: MixologistEvent }
+  | { status: "failed"; message: string };
+
+/**
+ * The slug the server must fetch from Mixologist for this request, or null if
+ * there is nothing to fetch (no slug sent, or it is already the stored event).
+ * The browser only ever sends the slug; menu, mode and modifiers always come
+ * from the server's own fetch.
+ */
+export function eventSlugToFetch(body: Record<string, unknown>, storedSlug: string | undefined): string | null {
+  const requested = typeof body.eventSlug === "string" ? body.eventSlug.trim() : "";
+  return requested && requested !== (storedSlug ?? "") ? requested : null;
+}
+
+/** Why a freshly fetched event cannot be selected, or null if it can (exists, OPEN or paused, supported mode, has a menu). */
+export function eventProblem(event: MixologistEvent, requestedSlug: string): string | null {
+  if (event.slug !== requestedSlug) return "Mixologist returned a different event than the one selected.";
+  if (event.state !== "OPEN" && event.state !== "CLOSED") return "The event must be open or paused in Mixologist.";
+  if (!isMode(event.mode)) return `The event's mode must be ${MODES.join(", ")}.`;
+  if (event.items.length === 0) return "The event has no menu items in Mixologist.";
+  return null;
+}
 
 export interface AdminConfigValidationResult {
   errors: Record<string, string>;
@@ -17,6 +47,9 @@ export interface ValidateAdminConfigOptions {
   // is allowed to be. Passed in rather than read from process.env here so
   // this module stays dependency-free and easily unit testable.
   sipPhoneAddresses: string[];
+  event: EventResolution;
+  // Stamped on a freshly fetched event's snapshot (tests pass a fixed time).
+  now?: Date;
 }
 
 export function validateAdminConfig(
@@ -28,23 +61,20 @@ export function validateAdminConfig(
   if (typeof body.attractMode !== "boolean") errors.attractMode = "Must be true or false.";
   if (typeof body.allowPhoneNumberOverride !== "boolean") errors.allowPhoneNumberOverride = "Must be true or false.";
 
-  const drinkType = String(body.drinkType ?? "").trim().toLowerCase();
-  if (!DRINK_TYPES.includes(drinkType as typeof DRINK_TYPES[number])) {
-    errors.drinkType = 'Must be "coffee", "smoothie", or "drinks".';
-  }
+  if (body.useMockData !== undefined && typeof body.useMockData !== "boolean") errors.useMockData = "Must be true or false.";
 
-  const eventName = String(body.eventName ?? "").trim().toLowerCase();
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(eventName)) {
-    errors.eventName = "Must be lowercase letters, numbers, and hyphens only (e.g. wearedevs).";
+  if (body.eventSlug !== undefined && typeof body.eventSlug !== "string") {
+    errors.eventSlug = "Must be an event slug.";
+  } else if (options.event.status === "failed") {
+    errors.eventSlug = options.event.message;
+  } else if (options.event.status === "fetched") {
+    const problem = eventProblem(options.event.event, String(body.eventSlug ?? "").trim());
+    if (problem) errors.eventSlug = problem;
   }
 
   const eventDisplayName = String(body.eventDisplayName ?? "").trim();
   if (eventDisplayName.length > 80) errors.eventDisplayName = "Must be 80 characters or fewer.";
   else if (/[<>]/.test(eventDisplayName)) errors.eventDisplayName = "Cannot contain < or > characters.";
-
-  const menuItems = String(body.menuItems ?? "").trim();
-  const menuError = validateMenuItems(menuItems);
-  if (menuError) errors.menuItems = menuError;
 
   const sipPhoneAddress = String(body.sipPhoneAddress ?? "").trim();
   if (!options.sipPhoneAddresses.includes(sipPhoneAddress)) {
@@ -74,12 +104,11 @@ export function validateAdminConfig(
     config: {
       attractMode: body.attractMode as boolean,
       allowPhoneNumberOverride: body.allowPhoneNumberOverride as boolean,
-      drinkType,
-      eventName,
       eventDisplayName,
-      menuItems,
+      useMockData: body.useMockData === true,
       sipPhoneAddress,
       languages,
+      ...(options.event.status === "fetched" ? snapshotFromEvent(options.event.event, options.now) : {}),
     },
   };
 }

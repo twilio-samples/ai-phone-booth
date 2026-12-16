@@ -1,4 +1,5 @@
 import twilio from "twilio";
+import type { MenuItem, Mode } from "./mixologist.ts";
 
 export interface CintelSummary {
   sentiment?: string;
@@ -97,13 +98,23 @@ export async function deleteRetryEntry(callSid: string): Promise<void> {
 export interface BoothConfig {
   attractMode?: boolean;
   allowPhoneNumberOverride?: boolean;
-  drinkType?: string;
-  eventName?: string;
+  // Free text for the spoken greeting; never taken from Mixologist.
   eventDisplayName?: string;
-  menuItems?: string;
+  // Run in sample mode (mock data) even if an event snapshot is stored. The
+  // snapshot stays in Sync untouched, so switching this off needs no refetch.
+  useMockData?: boolean;
   sipPhoneAddress?: string;
   // Enabled guest languages, default first (codes from i18n/).
   languages?: string[];
+  // Snapshot of the selected Mixologist event, written when an admin picks an
+  // event or refreshes it (see mixologist.ts). Documents saved before this
+  // existed may still hold drinkType, eventName and menuItems; they are ignored.
+  eventSlug?: string;
+  eventTitle?: string;
+  mode?: Mode;
+  items?: MenuItem[];
+  modifiers?: string[];
+  mixologistSyncedAt?: string; // ISO
 }
 
 export const CONFIG_DOC_NAME = "boothConfig";
@@ -112,10 +123,23 @@ function getTwilio() {
   return twilio(process.env.TWILIO_API_KEY!, process.env.TWILIO_API_SECRET!, { accountSid: process.env.TWILIO_ACCOUNT_SID! });
 }
 
-// Admin-editable overrides for env-var-backed settings, persisted as a single
-// Sync Document. Falls back to {} (i.e. env-var defaults everywhere) if the
-// document doesn't exist yet or Sync is unreachable.
+// Admin-editable booth settings and the selected Mixologist event, persisted
+// as a single Sync Document. Falls back to {} (env-var defaults, sample mode)
+// if the document doesn't exist yet or Sync is unreachable.
 export async function getBoothConfig(): Promise<BoothConfig> {
+  try {
+    return await getBoothConfigOrThrow();
+  } catch (err) {
+    console.error("[sync] getBoothConfig error:", err);
+    return {};
+  }
+}
+
+// Like getBoothConfig, but a Sync failure throws instead of looking like "no
+// config". Used where reading {} by mistake would be harmful: startup (it
+// would turn a configured booth into a sample-mode one) and admin saves (they
+// would overwrite the stored event snapshot).
+export async function getBoothConfigOrThrow(): Promise<BoothConfig> {
   const syncServiceSid = process.env.TWILIO_SYNC_SERVICE_SID!;
   try {
     const doc = await getTwilio().sync.v1.services(syncServiceSid)
@@ -123,8 +147,7 @@ export async function getBoothConfig(): Promise<BoothConfig> {
     return doc.data as BoothConfig;
   } catch (err: any) {
     if (err?.status === 404) return {};
-    console.error("[sync] getBoothConfig error:", err);
-    return {};
+    throw err;
   }
 }
 

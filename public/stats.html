@@ -233,11 +233,12 @@ async function loadStats() {
   if (!res.ok) { document.getElementById('kpiGrid').innerHTML = '<div class="loading-state">Failed to load stats.</div>'; return; }
   const d = await res.json();
 
-  // Update header icon and title based on drink type
-  const dl = d.drinkLabel ?? 'drink';
+  // Update header icon and title based on the booth's mode (never shown as is)
+  const nouns = { barista: 'coffee', smoothie: 'smoothie', cocktail: 'cocktail' };
+  const dl = nouns[d.mode] ?? 'drink';
   const dlCap = dl.charAt(0).toUpperCase() + dl.slice(1);
-  const icons = { smoothie: '🍹', drinks: '🍸' };
-  document.getElementById('headerIcon').textContent = icons[dl] ?? '☕';
+  const icons = { smoothie: '🍹', cocktail: '🍸' };
+  document.getElementById('headerIcon').textContent = icons[d.mode] ?? '☕';
   document.getElementById('headerTitle').textContent = `Twilio — Olivia (${dlCap}s)`;
 
   // KPI cards

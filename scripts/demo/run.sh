@@ -15,8 +15,9 @@
 #   DEMO_UNCOMMITTED=1             include uncommitted and untracked changes (default: HEAD only)
 #   DEMO_PORT=8000                 port to listen on
 #   DEMO_LANGUAGES=en,de,es,fr     enabled guest languages, default first (default: all four)
-#   DEMO_DRINK_TYPE=coffee         coffee | smoothie | drinks
-#   DEMO_MENU_ITEMS=...            menu, same format as MENU_ITEMS (default: the drink type's menu)
+#   DEMO_EVENT=morning-brew        start with this event of the fake Mixologist selected, as if picked in
+#                                  /admin: morning-brew | paused-cafe | signal-bar | smoothie-lab
+#                                  (default: none, so the booth starts in sample mode)
 #   DEMO_EVENT_DISPLAY_NAME=...    event name in the greeting (default: none)
 #   DEMO_ATTRACT=1                 attract-mode popup fires once, 20 s after /start loads
 #   DEMO_STEP_MS=2000              pause between steps of the scripted call
@@ -109,6 +110,7 @@ patch() {
 }
 
 cp "$stubs/demo.ts" "$dir/scripts/demo/stubs/demo.ts"
+cp "$stubs/events.json" "$dir/scripts/demo/stubs/events.json"
 mkdir -p "$dir/public/demo"
 cp "$stubs/twilio-sync.js" "$dir/public/demo/twilio-sync.js"
 
@@ -160,11 +162,12 @@ export TWILIO_CONVERSATION_CONFIGURATION_ID= TWILIO_TAC_CI_CONFIGURATION_ID= TWI
 export OPENAI_API_KEY=sk-demo
 export SIP_PHONE_ADDRESS="+15005550006,sip:booth@demo.invalid"
 export NGROK_BASE_URL="http://localhost:$port" PORT="$port"
-export MIXOLOGIST_BASE_URL="http://localhost:$port/demo/mixologist" MIXOLOGIST_AUTH=demo
+export MIXOLOGIST_BASE_URL="http://localhost:$port/demo/mixologist" MIXOLOGIST_AUTH=demo:demo
 export ADMIN_USER=demo ADMIN_PASS=demo
-export DRINK_TYPE="${DEMO_DRINK_TYPE:-coffee}" MENU_ITEMS="${DEMO_MENU_ITEMS:-}"
 export LANGUAGES="${DEMO_LANGUAGES:-en,de,es,fr}"
-export EVENT_NAME=demo EVENT_DISPLAY_NAME="${DEMO_EVENT_DISPLAY_NAME:-}"
+# Read by the Sync stand-in, which seeds the stored event (see twilio.js).
+export DEMO_EVENT="${DEMO_EVENT:-}" DEMO_EVENT_DISPLAY_NAME="${DEMO_EVENT_DISPLAY_NAME:-}"
+export DEMO_EVENTS_FILE="$dir/scripts/demo/stubs/events.json"
 export ALLOW_PHONE_NUMBER_OVERRIDE=true ATTRACT_MODE=false
 export ATTRACT_DEV=$([[ "${DEMO_ATTRACT:-0}" == 1 ]] && echo true || echo false)
 export SKIP_SYNC_CONFIG_FETCH=
@@ -174,6 +177,7 @@ cat <<EOF
 
   Booth demo on http://localhost:$port  (source: $(git -C "$repo" rev-parse --short HEAD)$([[ "$rev" != HEAD ]] && echo " + uncommitted changes"))
   Scenario: ${DEMO_SCENARIO:-happy}    Admin (/admin, /stats): demo / demo
+  Event: ${DEMO_EVENT:-none (sample mode: orders are kept in memory and numbered 1, 2, 3 ...)}
   Every call plays a scripted conversation; no real call is placed.
   State is in memory and resets when you stop the server (Ctrl-C).
 

@@ -131,7 +131,10 @@ app.addContentTypeParser(
   },
 );
 
-app.get("/health", async () => ({ status: "ok" }));
+// startedAt tells /admin whether the server it is waiting for has restarted
+// (a restart can finish between two of its polls).
+const startedAt = new Date().toISOString();
+app.get("/health", async () => ({ status: "ok", startedAt }));
 
 // Frontend API routes + WebSocket handlers
 await registerFrontendRoutes(app);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { SAMPLE_ITEMS } from "../sampleMode.ts";
 
 test.describe("/start page", () => {
   // start.html unconditionally loads the real Twilio Sync SDK from a CDN,
@@ -14,15 +15,17 @@ test.describe("/start page", () => {
     });
   });
 
-  test("renders the persona and menu for the configured drink type (drinks/cocktails)", async ({ page }) => {
+  // The app project's server has no stored event, so it runs in sample mode:
+  // a barista booth with the built-in menu.
+  test("renders the persona and menu of the sample booth (barista)", async ({ page }) => {
     await page.goto("/start");
 
-    await expect(page.locator(".hero-brand-text")).toHaveText("Cocktail Bar");
-    await expect(page.locator(".identity-role")).toContainText("Mixologist");
-    await expect(page.locator(".hero img")).toHaveAttribute("src", "/barkeeper.png");
+    await expect(page.locator(".hero-brand-text")).toHaveText("Twilio Cafe");
+    await expect(page.locator(".identity-role")).toContainText("Barista");
+    await expect(page.locator(".hero img")).toHaveAttribute("src", "/barista.png");
 
-    // Menu summary card should mention the configured menu items.
-    await expect(page.locator(".card.optional .card-desc")).toContainText("Irish Lovers");
+    // Menu summary card should mention the menu items.
+    await expect(page.locator(".card.optional .card-desc")).toContainText(SAMPLE_ITEMS[0].title);
   });
 
   test("shows the phone number override input when ALLOW_PHONE_NUMBER_OVERRIDE is enabled", async ({ page }) => {

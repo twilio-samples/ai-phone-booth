@@ -79,35 +79,35 @@ function interpolate(template: string, params: Params): string {
   return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in params ? String(params[name]) : match));
 }
 
-function drinkKey(drinkType: string): StringKey | null {
-  return drinkType === "coffee" || drinkType === "smoothie" || drinkType === "drinks" ? `drink.${drinkType}` : null;
+function drinkKey(mode: string): StringKey | null {
+  return mode === "barista" || mode === "smoothie" || mode === "cocktail" ? `drink.${mode}` : null;
 }
 
-// Unknown drink types are treated as coffee for the persona (see agent.ts), but
-// keep their raw name in sentences, as the English greeting always has.
-function drinkTopic(language: Language, drinkType: string): string {
-  const key = drinkKey(drinkType);
-  return key ? STRINGS[language][key] : drinkType;
+// An unknown mode is treated as barista for the persona (see agentPrompt.ts),
+// but keeps its raw name in sentences.
+function drinkTopic(language: Language, mode: string): string {
+  const key = drinkKey(mode);
+  return key ? STRINGS[language][key] : mode;
 }
 
-function roleLabel(language: Language, drinkType: string): string {
-  const key = drinkKey(drinkType);
-  return STRINGS[language][key ? (`role.${drinkType}` as StringKey) : "role.coffee"];
+function roleLabel(language: Language, mode: string): string {
+  const key = drinkKey(mode);
+  return STRINGS[language][key ? (`role.${mode}` as StringKey) : "role.barista"];
 }
 
 export type Translator = (key: StringKey, params?: Params) => string;
 
 /**
- * A translator for one language and drink type. {drink}, {Drink} and {role}
+ * A translator for one language and booth mode (barista, smoothie or cocktail). {drink}, {Drink} and {role}
  * are always available to the strings; `params` adds or overrides others.
  * Unknown keys throw, so a typo surfaces the first time a page renders.
  */
-export function makeTranslator(language: Language, drinkType: string): Translator {
-  const topic = drinkTopic(language, drinkType);
+export function makeTranslator(language: Language, mode: string): Translator {
+  const topic = drinkTopic(language, mode);
   const base: Params = {
     drink: topic,
     Drink: topic.charAt(0).toUpperCase() + topic.slice(1),
-    role: roleLabel(language, drinkType),
+    role: roleLabel(language, mode),
   };
   return (key, params = {}) => {
     const template = STRINGS[language][key];
@@ -117,8 +117,8 @@ export function makeTranslator(language: Language, drinkType: string): Translato
 }
 
 /** The first thing Olivia says, as spoken by ConversationRelay and shown on the call page. */
-export function welcomeGreeting(language: Language, drinkType: string, eventDisplayName: string | null): string {
-  const t = makeTranslator(language, drinkType);
+export function welcomeGreeting(language: Language, mode: string, eventDisplayName: string | null): string {
+  const t = makeTranslator(language, mode);
   return eventDisplayName ? t("greeting.event", { event: eventDisplayName }) : t("greeting.plain");
 }
 

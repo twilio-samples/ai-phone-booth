@@ -2,12 +2,12 @@ import type { StringKey } from "./en.ts";
 
 // Informal "tú".
 export const es: Record<StringKey, string> = {
-  "drink.coffee": "café",
+  "drink.barista": "café",
   "drink.smoothie": "batidos",
-  "drink.drinks": "cócteles",
-  "role.coffee": "Barista",
+  "drink.cocktail": "cócteles",
+  "role.barista": "Barista",
   "role.smoothie": "Bartender de batidos",
-  "role.drinks": "Mixólogo",
+  "role.cocktail": "Mixólogo",
   "menu.andMore": "y más",
 
   "greeting.event": "¡Te doy la bienvenida a {event}! Soy Olivia. Puedo responder tus preguntas sobre Twilio o ayudarte con preguntas sobre {drink}. ¿En qué puedo ayudarte?",

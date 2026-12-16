@@ -46,10 +46,6 @@ jobs:
           TWILIO_TAC_CI_CONFIGURATION_ID: ${{ vars.TWILIO_TAC_CI_CONFIGURATION_ID }}
           TWILIO_TAC_KNOWLEDGE_BASE_ID: ${{ vars.TWILIO_TAC_KNOWLEDGE_BASE_ID }}
           SIP_PHONE_ADDRESS: ${{ vars.SIP_PHONE_ADDRESS }}
-          DRINK_TYPE: ${{ vars.DRINK_TYPE }}
-          EVENT_NAME: ${{ vars.EVENT_NAME }}
-          EVENT_DISPLAY_NAME: ${{ vars.EVENT_DISPLAY_NAME }}
-          MENU_ITEMS: ${{ vars.MENU_ITEMS }}
           LANGUAGES: ${{ vars.LANGUAGES }}
           ADMIN_USER: ${{ vars.ADMIN_USER }}
           MIXOLOGIST_BASE_URL: ${{ vars.MIXOLOGIST_BASE_URL }}
@@ -71,10 +67,6 @@ jobs:
             write_var MIXOLOGIST_AUTH
             write_var TWILIO_TAC_KNOWLEDGE_BASE_ID
             write_var SIP_PHONE_ADDRESS
-            write_var DRINK_TYPE
-            write_var EVENT_NAME
-            write_var EVENT_DISPLAY_NAME
-            write_var MENU_ITEMS
             write_var LANGUAGES
             write_var ADMIN_USER
             write_var MIXOLOGIST_BASE_URL

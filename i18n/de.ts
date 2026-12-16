@@ -2,12 +2,12 @@ import type { StringKey } from "./en.ts";
 
 // Informal "du", as is usual at developer events.
 export const de: Record<StringKey, string> = {
-  "drink.coffee": "Kaffee",
+  "drink.barista": "Kaffee",
   "drink.smoothie": "Smoothies",
-  "drink.drinks": "Cocktails",
-  "role.coffee": "Barista",
+  "drink.cocktail": "Cocktails",
+  "role.barista": "Barista",
   "role.smoothie": "Smoothie-Bartender",
-  "role.drinks": "Mixologe",
+  "role.cocktail": "Mixologe",
   "menu.andMore": "und mehr",
 
   "greeting.event": "Willkommen bei {event}! Ich bin Olivia. Ich beantworte deine Twilio-Fragen oder helfe dir bei Fragen zu {drink}. Was kann ich für dich tun?",
