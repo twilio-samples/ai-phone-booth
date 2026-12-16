@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="%%LANG%%">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="icon" href="/favicon.ico" />
-<title>%%VENUE_LABEL%% — Call Summary</title>
+<title>%%VENUE_LABEL%% — %%t:summary.title%%</title>
 <style>
   :root {
     --red: #F22F46;
@@ -216,20 +216,20 @@
 
 <main>
   <div class="sentiment-row">
-    <div class="section-label">Conversation Sentiment</div>
+    <div class="section-label">%%t:summary.sentimentLabel%%</div>
     <div class="sentiment-pill loading" id="sentimentPill">
       <span class="sentiment-icon" id="sentimentIcon">⏳</span>
-      <span id="sentimentLabel">Analysing…</span>
+      <span id="sentimentLabel">%%t:summary.analysing%%</span>
     </div>
   </div>
 
   <div class="summary-card">
-    <div class="section-label">Conversation Summary</div>
-    <div class="summary-text loading" id="summaryText">Generating summary…</div>
+    <div class="section-label">%%t:summary.summaryLabel%%</div>
+    <div class="summary-text loading" id="summaryText">%%t:summary.generating%%</div>
   </div>
 
   <div class="return-row">
-    <a href="/start" class="btn-return">Start a new conversation</a>
+    <a href="/start" class="btn-return">%%t:summary.newConversation%%</a>
   </div>
 </main>
 
@@ -237,12 +237,12 @@
 <div id="inactOverlay">
   <div class="inact-modal">
     <div class="inact-emoji">👋</div>
-    <div class="inact-title">Still there?</div>
-    <div class="inact-sub">Returning to start in…</div>
+    <div class="inact-title">%%t:summary.stillThere%%</div>
+    <div class="inact-sub">%%t:summary.returning%%</div>
     <div class="inact-countdown" id="inactCount">10</div>
     <div class="inact-actions">
-      <button class="btn-ghost" id="btnStay">Keep reading</button>
-      <button class="btn-primary" id="btnReturn">Go to start</button>
+      <button class="btn-ghost" id="btnStay">%%t:summary.keepReading%%</button>
+      <button class="btn-primary" id="btnReturn">%%t:summary.goToStart%%</button>
     </div>
   </div>
 </div>
@@ -250,6 +250,13 @@
 <script>
 const params = new URLSearchParams(location.search);
 const CALL_SID = params.get('callSid') ?? '';
+// How Conversation Intelligence's sentiment labels are shown in this page's
+// language. (The summary text itself comes from Twilio as written.)
+const SENTIMENT = {
+  positive: %%j:summary.positive%%,
+  neutral: %%j:summary.neutral%%,
+  negative: %%j:summary.negative%%,
+};
 
 function render(cintel) {
   if (cintel.sentiment) {
@@ -260,7 +267,7 @@ function render(cintel) {
     pill.classList.add(label);
     document.getElementById('sentimentIcon').textContent = icons[label] ?? '💬';
     document.getElementById('sentimentLabel').textContent =
-      label.charAt(0).toUpperCase() + label.slice(1);
+      SENTIMENT[label] ?? label.charAt(0).toUpperCase() + label.slice(1);
   }
   if (cintel.summary) {
     const el = document.getElementById('summaryText');

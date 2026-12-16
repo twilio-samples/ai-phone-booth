@@ -56,7 +56,7 @@ All required variables are in `.env.example`. Key ones:
 - `TWILIO_API_KEY` / `TWILIO_API_SECRET` — used to mint Sync tokens for the browser
 - `MIXOLOGIST_BASE_URL` / `MIXOLOGIST_AUTH` — required; order submission has no fallback without these
 - `ADMIN_USER` / `ADMIN_PASS` — basic auth for both `/admin` and `/stats`
-- `DRINK_TYPE` / `EVENT_NAME` / `EVENT_DISPLAY_NAME` / `MENU_ITEMS` — booth persona/menu config, all overridable at runtime via `/admin` (persisted to Sync, applied by restarting the process — see `config.ts`)
+- `DRINK_TYPE` / `EVENT_NAME` / `EVENT_DISPLAY_NAME` / `MENU_ITEMS` / `LANGUAGES` — booth persona/menu/language config, all overridable at runtime via `/admin` (persisted to Sync, applied by restarting the process — see `config.ts`)
 - `SIP_PHONE_ADDRESS` — comma-separated call destination candidates, fixed at deploy time; which one is *active* is admin-overridable the same way (see `boothConfig.ts`'s stale-selection fallback logic)
 
 ## Common tasks
@@ -71,6 +71,9 @@ Edit the `instructions` string in `agent.ts`. Keep responses short — this is a
 
 **Add a new API route:**
 Add it in `frontend.ts`. Routes are registered on the Fastify instance passed from `server.ts`.
+
+**Change guest-facing text, or add a language:**
+Page text lives in `i18n/` (one file per language, typed against `i18n/en.ts`), not in `public/*.html`. The pages use `%%t:key%%` (HTML) and `%%j:key%%` (inline JS) placeholders, filled in by `serveTemplated` in `frontend.ts`. The welcome greeting is `welcomeGreeting` in `i18n/index.ts`. Booth calls use the `/twiml-localized` route (`twiml.ts`), which mirrors TAC's `/twiml` with a per-call greeting. Do not put the language in server state: it travels in the URL (`?lang=`), and each guest starts in the default.
 
 **Update the stats dashboard:**
 Stats are aggregated from Twilio Sync map items in `frontend.ts`. The dashboard HTML is `public/stats.html`.

@@ -13,6 +13,7 @@ import type {
 import { updateCallTracker } from "./sync.ts";
 import { resolvedConfig } from "./config.ts";
 import { parseMenuItems } from "./menu.ts";
+import { conversationLanguageNote, welcomeGreeting, type Language } from "./i18n/index.ts";
 
 // Fail fast if critical env vars contain invalid characters (e.g. newline from missing closing quote)
 for (const key of ["OPENAI_API_KEY", "TWILIO_API_KEY", "TWILIO_API_SECRET", "TWILIO_ACCOUNT_SID"]) {
@@ -108,9 +109,13 @@ async function appendSyncHistory(
 
 const eventDisplayName = resolvedConfig.eventDisplayName || null;
 
-export const WELCOME_GREETING = eventDisplayName
-  ? `Welcome to ${eventDisplayName}! I'm Olivia. I can answer your Twilio questions or help with a ${drinkLabel} question. What's on your mind?`
-  : `Hi, I'm Olivia. I can answer your Twilio questions or help with a ${drinkLabel} question. What's on your mind?`;
+// The first thing Olivia says, in the language the guest picked (see i18n/).
+export function welcomeGreetingFor(language: Language): string {
+  return welcomeGreeting(language, DRINK_TYPE, eventDisplayName);
+}
+
+// The default-language greeting, for calls that don't say which language they want.
+export const WELCOME_GREETING = welcomeGreetingFor(resolvedConfig.languages[0]);
 
 const SYSTEM_INSTRUCTIONS =
   `You are Olivia, a friendly AI ${roleLabel} at ${venueLabel}${
@@ -551,6 +556,22 @@ function extractMemoryLists(
   return { observations, summaries };
 }
 
+// The language each call's guest picked on the start page, by call SID. Set by
+// frontend.ts when it places the call (and again for a retry's new call), so
+// handleMessage can read it synchronously: it must not wait on anything before
+// it records the message, or two messages close together could be handled out
+// of order. A call without an entry (say, after a restart) gets the default
+// language. The same value is also written to the call's Sync item, for the UI.
+const callLanguages = new Map<string, Language>();
+
+export function setCallLanguage(callSid: string, language: Language): void {
+  callLanguages.set(callSid, language);
+}
+
+export function forgetCallLanguage(callSid: string): void {
+  callLanguages.delete(callSid);
+}
+
 export function handleMessage(
   convId: string,
   message: string,
@@ -558,13 +579,16 @@ export function handleMessage(
   session: ConversationSession,
   getCallSid: () => string | undefined,
 ): AsyncGenerator<string> {
-  const systemPrompt = MemoryPromptBuilder.compose(
-    SYSTEM_INSTRUCTIONS,
-    memory,
-    session,
-  );
-
   let state = sessions.get(convId);
+  const callSid = getCallSid();
+  const language = (callSid && callLanguages.get(callSid)) || resolvedConfig.languages[0];
+
+  // Only tell the model which language to speak when guests can pick one.
+  const instructions = resolvedConfig.languages.length > 1
+    ? `${SYSTEM_INSTRUCTIONS}\n\n${conversationLanguageNote(language)}`
+    : SYSTEM_INSTRUCTIONS;
+  const systemPrompt = MemoryPromptBuilder.compose(instructions, memory, session);
+
   if (!state) {
     state = createSession(convId, getCallSid, systemPrompt);
   } else if (state.input.length === 0) {
@@ -610,6 +634,8 @@ export function handleMessage(
 export function clearConversation(convId: string): void {
   const state = sessions.get(convId);
   if (state) {
+    const callSid = state.getCallSid();
+    if (callSid) callLanguages.delete(callSid);
     if (state.ws.readyState === WebSocket.OPEN) state.ws.close();
     sessions.delete(convId);
   }

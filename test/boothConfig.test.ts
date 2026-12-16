@@ -9,6 +9,7 @@ const ENV_KEYS = [
   "EVENT_DISPLAY_NAME",
   "MENU_ITEMS",
   "SIP_PHONE_ADDRESS",
+  "LANGUAGES",
 ] as const;
 
 let savedEnv: Record<string, string | undefined>;
@@ -38,6 +39,7 @@ describe("mergeBoothConfig", () => {
       eventDisplayName: "",
       menuItems: "",
       sipPhoneAddress: "",
+      languages: ["en"],
     });
   });
 
@@ -49,6 +51,7 @@ describe("mergeBoothConfig", () => {
     process.env.EVENT_DISPLAY_NAME = "  WeAreDevelopers World Congress  ";
     process.env.MENU_ITEMS = "Mango Blast";
     process.env.SIP_PHONE_ADDRESS = "sip:booth@example.com";
+    process.env.LANGUAGES = "de, en";
 
     expect(mergeBoothConfig({})).toEqual({
       attractMode: true,
@@ -58,6 +61,7 @@ describe("mergeBoothConfig", () => {
       eventDisplayName: "WeAreDevelopers World Congress",
       menuItems: "Mango Blast",
       sipPhoneAddress: "sip:booth@example.com",
+      languages: ["de", "en"],
     });
   });
 
@@ -124,6 +128,32 @@ describe("mergeBoothConfig", () => {
       process.env.SIP_PHONE_ADDRESS = " sip:booth1@example.com , sip:booth2@example.com ";
       expect(mergeBoothConfig({}).sipPhoneAddress).toBe("sip:booth1@example.com");
       expect(mergeBoothConfig({ sipPhoneAddress: "sip:booth2@example.com" }).sipPhoneAddress).toBe("sip:booth2@example.com");
+    });
+  });
+
+  describe("languages resolution", () => {
+    it("defaults to English", () => {
+      expect(mergeBoothConfig({}).languages).toEqual(["en"]);
+    });
+
+    it("uses LANGUAGES, in order, with the first as the default", () => {
+      process.env.LANGUAGES = "fr,en,de";
+      expect(mergeBoothConfig({}).languages).toEqual(["fr", "en", "de"]);
+    });
+
+    it("prefers the stored list over LANGUAGES", () => {
+      process.env.LANGUAGES = "fr";
+      expect(mergeBoothConfig({ languages: ["de", "en"] }).languages).toEqual(["de", "en"]);
+    });
+
+    it("falls back to LANGUAGES when the stored list is empty or holds nothing supported", () => {
+      process.env.LANGUAGES = "es";
+      expect(mergeBoothConfig({ languages: [] }).languages).toEqual(["es"]);
+      expect(mergeBoothConfig({ languages: ["klingon"] }).languages).toEqual(["es"]);
+    });
+
+    it("drops unsupported and duplicate codes from a stored list", () => {
+      expect(mergeBoothConfig({ languages: ["de", "klingon", "de", "en"] }).languages).toEqual(["de", "en"]);
     });
   });
 });

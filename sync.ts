@@ -9,6 +9,8 @@ export interface CallTrackerItem {
   status: "calling" | "in-progress" | "completed" | "failed";
   tasks: { order_placed: boolean; drink_question_asked: boolean; twilio_question_asked: boolean };
   history: { role: "user" | "ai"; text: string }[];
+  // Language the guest picked on the start page (a code from i18n/).
+  language?: string;
   duration?: number;
   viSid?: string;
   cintel?: CintelSummary;
@@ -100,6 +102,8 @@ export interface BoothConfig {
   eventDisplayName?: string;
   menuItems?: string;
   sipPhoneAddress?: string;
+  // Enabled guest languages, default first (codes from i18n/).
+  languages?: string[];
 }
 
 export const CONFIG_DOC_NAME = "boothConfig";

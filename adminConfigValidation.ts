@@ -2,6 +2,7 @@
 // can be unit tested without a running Fastify instance or Twilio client.
 
 import { validateMenuItems } from "./menu.ts";
+import { SUPPORTED_LANGUAGES, isLanguage, type Language } from "./i18n/index.ts";
 import type { BoothConfig } from "./sync.ts";
 
 export const DRINK_TYPES = ["coffee", "smoothie", "drinks"] as const;
@@ -52,6 +53,18 @@ export function validateAdminConfig(
       : "No SIP addresses are configured (set SIP_PHONE_ADDRESS).";
   }
 
+  // Order matters: the first language is the default one.
+  const languages: Language[] = [];
+  if (!Array.isArray(body.languages) || body.languages.length === 0) {
+    errors.languages = "Pick at least one language.";
+  } else if (!body.languages.every(isLanguage)) {
+    errors.languages = `Languages must be from: ${SUPPORTED_LANGUAGES.join(", ")}.`;
+  } else if (new Set(body.languages).size !== body.languages.length) {
+    errors.languages = "Each language can only be listed once.";
+  } else {
+    languages.push(...body.languages);
+  }
+
   if (Object.keys(errors).length > 0) {
     return { errors, config: null };
   }
@@ -66,6 +79,7 @@ export function validateAdminConfig(
       eventDisplayName,
       menuItems,
       sipPhoneAddress,
+      languages,
     },
   };
 }

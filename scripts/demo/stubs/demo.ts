@@ -13,6 +13,7 @@
  * - Serves Sync map items and live updates to the browser Sync stand-in
  *   (scripts/demo/stubs/twilio-sync.js).
  * - Adds a "DEMO" badge to every HTML page the app serves.
+ * - GET /demo/calls lists the calls the app placed (including their TwiML URL).
  * - POST /demo/reset forgets all calls, so tests start from a clean slate.
  */
 import type { FastifyInstance } from "fastify";
@@ -188,6 +189,7 @@ export async function registerDemo(app: FastifyInstance): Promise<void> {
     scenario = requested as Scenario;
     return { scenario };
   });
+  app.get("/demo/calls", async () => [...demo.calls.values()].map(({ sid, to, url }) => ({ sid, to, url })));
   app.post("/demo/reset", async () => {
     epoch++;
     hungUp.clear();

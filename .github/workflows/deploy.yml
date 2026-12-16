@@ -50,6 +50,7 @@ jobs:
           EVENT_NAME: ${{ vars.EVENT_NAME }}
           EVENT_DISPLAY_NAME: ${{ vars.EVENT_DISPLAY_NAME }}
           MENU_ITEMS: ${{ vars.MENU_ITEMS }}
+          LANGUAGES: ${{ vars.LANGUAGES }}
           ADMIN_USER: ${{ vars.ADMIN_USER }}
           MIXOLOGIST_BASE_URL: ${{ vars.MIXOLOGIST_BASE_URL }}
         run: |
@@ -74,6 +75,7 @@ jobs:
             write_var EVENT_NAME
             write_var EVENT_DISPLAY_NAME
             write_var MENU_ITEMS
+            write_var LANGUAGES
             write_var ADMIN_USER
             write_var MIXOLOGIST_BASE_URL
           } > .env.local

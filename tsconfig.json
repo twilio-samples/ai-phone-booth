@@ -10,6 +10,6 @@
     "esModuleInterop": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "scripts/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"],
+  "include": ["*.ts", "i18n/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"],
   "exclude": ["node_modules", "scripts/demo/stubs/demo.ts"]
 }

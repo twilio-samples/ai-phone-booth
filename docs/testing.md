@@ -38,6 +38,7 @@ Then open <http://localhost:8000>. `/admin` and `/stats` log in as **`demo` / `d
 | Option | Effect |
 | --- | --- |
 | `DEMO_SCENARIO=happy` | What the scripted call does; see [Scenarios](#scenarios) |
+| `DEMO_LANGUAGES=en,en-uk,en-au,de,es,fr` | Enabled guest languages, default first. With more than one, the start page shows the language switch |
 | `DEMO_UNCOMMITTED=1` | Include uncommitted and untracked changes (default: `HEAD` only) |
 | `DEMO_PORT=8000` | Port to listen on. The script exits with a message if it's taken |
 | `DEMO_DRINK_TYPE=coffee` | `coffee`, `smoothie` or `drinks` |
@@ -65,6 +66,7 @@ While the server runs you can switch scenario without a restart, which is how th
 ```bash
 curl -X POST localhost:8000/demo/scenario -H 'content-type: application/json' -d '{"scenario":"busy"}'
 curl -X POST localhost:8000/demo/reset    # forget all calls and go back to $DEMO_SCENARIO
+curl localhost:8000/demo/calls             # the calls the app placed, with their TwiML URL
 ```
 
 ### What to try
@@ -73,6 +75,7 @@ curl -X POST localhost:8000/demo/reset    # forget all calls and go back to $DEM
 2. **Failed call.** Run with `DEMO_SCENARIO=busy`. The app retries twice, about 5-8 seconds apart, and then the start page shows the error.
 3. **Stats.** `/stats` counts the demo calls, since they're in the in-memory Sync.
 4. **Admin.** Change the drink type in `/admin` and save. The server restarts with the new persona, as it does in production.
+5. **Languages.** Pick another language in the switch on the start page. The pages, and the first message in the call transcript (the welcome greeting), follow. `/demo/calls` shows the TwiML URL the call was placed with, `.../twiml-localized?lang=es`. The scripted caller's lines and the canned summary stay English: the real booth's Olivia would also reply in the chosen language. In `/admin`, untick languages to see the switch disappear, or move one to the top to make it the default.
 
 Demo calls never reach OpenAI, so the agent's prompt and tools aren't exercised here. To test those, use a real call (see [Local development](../README.md#4-local-development)).
 

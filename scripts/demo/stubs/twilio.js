@@ -10,7 +10,7 @@
 // and push Sync updates to the browser.
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const events = new EventEmitter();
 const stateFile = process.env.DEMO_STATE_FILE;
@@ -159,7 +159,7 @@ const callsApi = strict("calls", Object.assign(
   }),
   {
     async create(params) {
-      const call = { sid: sid("CA"), to: params.to, from: params.from, status: "queued", duration: null };
+      const call = { sid: sid("CA"), to: params.to, from: params.from, url: params.url, status: "queued", duration: null };
       calls.set(call.sid, call);
       console.log(`[demo] Twilio: call ${call.sid} to ${params.to}`);
       events.emit("callCreated", call);
@@ -188,6 +188,16 @@ function twilio() {
   return client;
 }
 twilio.jwt = strict("jwt", { AccessToken });
+
+// Twilio's webhook signature check (the same HMAC-SHA1 scheme as the real SDK's
+// getExpectedTwilioSignature): the URL followed by every POST parameter as
+// name+value in name order, signed with the auth token.
+twilio.validateRequest = function validateRequest(authToken, signature, url, params) {
+  const data = Object.keys(params).sort().reduce((acc, key) => acc + key + params[key], url);
+  const expected = Buffer.from(createHmac("sha1", authToken).update(data, "utf8").digest("base64"));
+  const given = Buffer.from(String(signature));
+  return given.length === expected.length && timingSafeEqual(given, expected);
+};
 
 export default twilio;
 

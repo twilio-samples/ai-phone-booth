@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="%%LANG%%">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="icon" href="/favicon.ico" />
-<title>%%VENUE_LABEL%% — Meet Olivia</title>
+<title>%%VENUE_LABEL%% — %%t:start.meet%%</title>
 <style>
   :root {
     --red: #F22F46;
@@ -305,9 +305,39 @@
     45%      { transform: translateY(-8px); }
     60%      { transform: translateY(0); }
   }
+  /* language switch: only rendered when more than one language is enabled */
+  .lang-switch {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 50;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(8px);
+  }
+  .lang-switch select {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #fff;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 12px 40px 12px 18px;
+    cursor: pointer;
+    touch-action: manipulation;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 16px center;
+  }
+  .lang-switch select option { color: #000; background: #fff; }
 </style>
 </head>
 <body>
+
+%%LANG_SWITCH%%
 
 <!-- Hero photo -->
 <div class="hero">
@@ -315,38 +345,38 @@
     <div class="hero-brand-dot"></div>
     <div class="hero-brand-text">%%VENUE_LABEL%%</div>
   </div>
-  <img src="/%%HERO_IMAGE%%" alt="Olivia — AI %%ROLE_LABEL%%" />
+  <img src="/%%HERO_IMAGE%%" alt="%%t:header.brand%%" />
 </div>
 
 <!-- Content below photo -->
 <div class="content">
 
   <div class="identity">
-    <div class="identity-name">Meet Olivia</div>
-    <div class="identity-role">Your AI %%ROLE_LABEL%% — powered by Twilio</div>
+    <div class="identity-name">%%t:start.meet%%</div>
+    <div class="identity-role">%%t:start.role%%</div>
   </div>
 
   <div class="cards">
     <div class="card">
       <div class="card-icon">💬</div>
       <div class="card-body">
-        <div class="card-title">Ask a %%DRINK_LABEL%% question</div>
-        <div class="card-desc">Curious about ingredients or how something is made? Olivia knows it all.</div>
+        <div class="card-title">%%t:start.drinkCard.title%%</div>
+        <div class="card-desc">%%t:start.drinkCard.desc%%</div>
       </div>
     </div>
 
     <div class="card">
       <div class="card-icon">📡</div>
       <div class="card-body">
-        <div class="card-title">Ask something about Twilio</div>
-        <div class="card-desc">Curious about Twilio products, APIs, or pricing? Olivia can help.</div>
+        <div class="card-title">%%t:start.twilioCard.title%%</div>
+        <div class="card-desc">%%t:start.twilioCard.desc%%</div>
       </div>
     </div>
 
     <div class="card optional">
       <div class="card-icon">%%DRINK_ICON%%</div>
       <div class="card-body">
-        <div class="card-title">Place a %%DRINK_LABEL%% order <span class="card-optional-tag">Optional</span></div>
+        <div class="card-title">%%t:start.orderCard.title%% <span class="card-optional-tag">%%t:start.optional%%</span></div>
         <div class="card-desc">%%MENU_SUMMARY%%.</div>
       </div>
     </div>
@@ -357,11 +387,11 @@
       type="tel"
       class="phone-input"
       id="phoneInput"
-      placeholder="Enter your phone number (optional)"
+      placeholder="%%t:start.phonePlaceholder%%"
       pattern="[+]?[0-9\s\-\(\)]+"
       style="display: none;"
     />
-    <button class="btn-start" id="startBtn">Tap to Start</button>
+    <button class="btn-start" id="startBtn">%%t:start.startBtn%%</button>
     <div class="status-msg" id="statusMsg"></div>
   </div>
 
@@ -371,13 +401,24 @@
 <div id="attractOverlay">
   <div class="attract-modal">
     <div class="attract-phone">📞</div>
-    <div class="attract-title">Pick up to talk<br/>to our AI</div>
-    <div class="attract-sub">Chat with Olivia — ask about Guinness pint prices across the UK, or ask a %%DRINK_LABEL%% question.</div>
-    <button class="attract-dismiss" id="attractDismiss">Dismiss</button>
+    <div class="attract-title">%%t:start.attract.title1%%<br/>%%t:start.attract.title2%%</div>
+    <div class="attract-sub">%%t:start.attract.sub%%</div>
+    <button class="attract-dismiss" id="attractDismiss">%%t:start.attract.dismiss%%</button>
   </div>
 </div>
 
 <script>
+  // The language this page is shown in; it goes to the call, whose welcome
+  // greeting is spoken in it, and on to the call and summary pages.
+  const LANG = '%%LANG%%';
+  const T = {
+    starting: %%j:start.starting%%,
+    ringing: %%j:start.ringing%%,
+    error: %%j:start.error%%,
+    callFailed: %%j:start.callFailed%%,
+    tryAgain: %%j:start.tryAgain%%,
+  };
+
   const btn = document.getElementById('startBtn');
   const statusMsg = document.getElementById('statusMsg');
   const phoneInput = document.getElementById('phoneInput');
@@ -388,20 +429,20 @@
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     statusMsg.className = 'status-msg';
-    statusMsg.textContent = 'Starting call…';
+    statusMsg.textContent = T.starting;
 
     try {
       const phoneNumber = ALLOW_PHONE_NUMBER_OVERRIDE ? phoneInput.value.trim() : '';
       const res = await fetch('/api/startBoothCall', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'Booth Guest', email: '', phoneNumber: phoneNumber || undefined }),
+        body: JSON.stringify({ name: 'Booth Guest', email: '', phoneNumber: phoneNumber || undefined, language: LANG }),
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.error ?? 'Unknown error');
 
       const callSid = data.callSid;
-      statusMsg.textContent = 'Ringing…';
+      statusMsg.textContent = T.ringing;
 
       const tokenRes = await fetch('/api/getSyncToken', { method: 'POST' });
       const { token } = await tokenRes.json();
@@ -410,7 +451,7 @@
 
       const existing = await map.get(callSid).catch(() => null);
       if (existing?.data?.status === 'in-progress') {
-        location.href = `/call?callSid=${callSid}`;
+        location.href = `/call?callSid=${callSid}&lang=${LANG}`;
         return;
       }
       if (existing?.data?.status === 'failed') {
@@ -421,23 +462,23 @@
       map.on('itemUpdated', ({ item }) => {
         if (item.key !== callSid) return;
         if (item.data.status === 'in-progress') {
-          location.href = `/call?callSid=${callSid}`;
+          location.href = `/call?callSid=${callSid}&lang=${LANG}`;
         } else if (item.data.status === 'failed') {
           showCallError();
         }
       });
     } catch (err) {
       statusMsg.className = 'status-msg error';
-      statusMsg.textContent = `Error: ${err.message}`;
+      statusMsg.textContent = T.error.replace('{message}', err.message);
       btn.disabled = false;
     }
   });
 
   function showCallError() {
     statusMsg.className = 'status-msg error';
-    statusMsg.textContent = "Sorry, the call couldn't connect. Please let a staff member know.";
+    statusMsg.textContent = T.callFailed;
     btn.disabled = false;
-    btn.textContent = 'Try again';
+    btn.textContent = T.tryAgain;
   }
 
   // ── Attract mode ────────────────────────────────────────────────────────────
@@ -457,7 +498,11 @@
       overlay.classList.add('visible');
 
       try {
-        const res = await fetch('/api/attractCall', { method: 'POST' });
+        const res = await fetch('/api/attractCall', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ language: LANG }),
+        });
         const data = await res.json();
         if (!data.success) throw new Error(data.error ?? 'Unknown error');
         const callSid = data.callSid;
@@ -472,7 +517,7 @@
           if (item.key !== callSid) return;
           if (item.data.status === 'in-progress') {
             overlay.classList.remove('visible');
-            location.href = `/call?callSid=${callSid}`;
+            location.href = `/call?callSid=${callSid}&lang=${LANG}`;
           } else if (item.data.status === 'failed') {
             overlay.classList.remove('visible');
             showCallError();

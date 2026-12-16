@@ -14,6 +14,7 @@
 #   DEMO_SCENARIO=happy            happy | busy | flaky | hangup | no-summary (see docs/testing.md)
 #   DEMO_UNCOMMITTED=1             include uncommitted and untracked changes (default: HEAD only)
 #   DEMO_PORT=8000                 port to listen on
+#   DEMO_LANGUAGES=en,de,es,fr     enabled guest languages, default first (default: all four)
 #   DEMO_DRINK_TYPE=coffee         coffee | smoothie | drinks
 #   DEMO_MENU_ITEMS=...            menu, same format as MENU_ITEMS (default: the drink type's menu)
 #   DEMO_EVENT_DISPLAY_NAME=...    event name in the greeting (default: none)
@@ -162,6 +163,7 @@ export NGROK_BASE_URL="http://localhost:$port" PORT="$port"
 export MIXOLOGIST_BASE_URL="http://localhost:$port/demo/mixologist" MIXOLOGIST_AUTH=demo
 export ADMIN_USER=demo ADMIN_PASS=demo
 export DRINK_TYPE="${DEMO_DRINK_TYPE:-coffee}" MENU_ITEMS="${DEMO_MENU_ITEMS:-}"
+export LANGUAGES="${DEMO_LANGUAGES:-en,de,es,fr}"
 export EVENT_NAME=demo EVENT_DISPLAY_NAME="${DEMO_EVENT_DISPLAY_NAME:-}"
 export ALLOW_PHONE_NUMBER_OVERRIDE=true ATTRACT_MODE=false
 export ATTRACT_DEV=$([[ "${DEMO_ATTRACT:-0}" == 1 ]] && echo true || echo false)

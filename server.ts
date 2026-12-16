@@ -1,7 +1,11 @@
 import "./loadEnv.ts";
 import Fastify from "fastify";
-import { TAC, TACConfig, TACServer, VoiceChannel, createLogger } from "twilio-agent-connect";
-import { clearConversation, handleMessage, promoteSession, warmSession, WELCOME_GREETING } from "./agent.ts";
+import { TAC, TACConfig, TACServer, VoiceChannel, createLogger, studioVoiceHandoffUrl } from "twilio-agent-connect";
+import type { ConversationRelayConfig } from "twilio-agent-connect";
+import { clearConversation, handleMessage, promoteSession, warmSession, WELCOME_GREETING, welcomeGreetingFor } from "./agent.ts";
+import { resolvedConfig } from "./config.ts";
+import { registerLocalizedTwiml } from "./twiml.ts";
+import { VOICES } from "./voices.ts";
 import { reconcileActiveCalls, registerFrontendRoutes } from "./frontend.ts";
 
 const silentLogger = createLogger({ level: "silent" });
@@ -95,6 +99,23 @@ tac.onConversationEnded(({ session }) => {
   clearConversation(session.conversationId as string);
 });
 
+// Shared by TAC's own /twiml route and our /twiml-localized route (twiml.ts),
+// which only differ in the welcome greeting.
+const conversationRelayConfig = {
+  welcomeGreeting: WELCOME_GREETING,
+  welcomeGreetingInterruptible: "any",
+  // "multi" (the guest may speak any enabled language) needs Deepgram for speech
+  // to text; Flux is Deepgram's conversational model, with its own turn
+  // detection. Its multilingual variant covers en, de, es and fr.
+  transcriptionProvider: "Deepgram",
+  speechModel: "flux",
+  language: "multi",
+  elevenlabsTextNormalization: "on",
+  ttsProvider: "ElevenLabs",
+  // The voice for the default language; /twiml-localized sets the voice per language (voices.ts).
+  voice: VOICES[resolvedConfig.languages[0]],
+} satisfies Partial<Omit<ConversationRelayConfig, "url">>;
+
 const app = Fastify({ logger: { level: "warn" }, trustProxy: true });
 
 // Twilio webhooks POST application/x-www-form-urlencoded
@@ -115,6 +136,23 @@ app.get("/health", async () => ({ status: "ok" }));
 // Frontend API routes + WebSocket handlers
 await registerFrontendRoutes(app);
 
+const tacConfig = tac.getConfig();
+
+// The TwiML for booth calls, with the greeting in the guest's chosen language.
+registerLocalizedTwiml(app, {
+  voiceChannel,
+  authToken: tacConfig.authToken,
+  enabledLanguages: resolvedConfig.languages,
+  // Like TAC's own /twiml: with a Studio handoff flow configured, the call goes
+  // there when the ConversationRelay session ends.
+  studioHandoffUrl: tacConfig.studioHandoffFlowSid
+    ? studioVoiceHandoffUrl(tacConfig.accountSid, tacConfig.studioHandoffFlowSid)
+    : undefined,
+  relayConfig: conversationRelayConfig,
+  greetingFor: welcomeGreetingFor,
+  voiceFor: (language) => VOICES[language],
+});
+
 // Serve public/ folder (scenario.html, call.html, assets)
 await app.register(import("@fastify/static"), {
   root: new URL("./public", import.meta.url).pathname,
@@ -124,19 +162,7 @@ await app.register(import("@fastify/static"), {
 const server = new TACServer(tac, {
   fastifyInstance: app,
   port: process.env.PORT ? parseInt(process.env.PORT, 10) : 8000,
-  conversationRelayConfig: {
-    welcomeGreeting:
-      WELCOME_GREETING,
-    welcomeGreetingInterruptible: "any",
-    // transcriptionProvider: "Deepgram",
-    // speechModel: "flux",
-    language: "multi",
-    elevenlabsTextNormalization: "on",
-    ttsProvider: "ElevenLabs",
-    // Original Olivia voice: "ZF6FPAbjXT4488VcRRnw-flash_v2_5-1.0_1.0_1.0",
-    // Voice below is for Charlotte, Australian lady with Australia accent:
-    voice: "aRlmTYIQo6Tlg5SlulGC",
-  },
+  conversationRelayConfig,
 });
 await server.start();
 

@@ -4,6 +4,13 @@ const AUTH_HEADER = "Basic " + Buffer.from("e2e-user:e2e-pass").toString("base64
 
 const MOCK_SIP_ADDRESSES = ["+15550005678", "sip:booth2@example.com"];
 
+const MOCK_SUPPORTED_LANGUAGES = [
+  { code: "en", name: "English" },
+  { code: "de", name: "Deutsch" },
+  { code: "es", name: "Español" },
+  { code: "fr", name: "Français" },
+];
+
 const MOCK_CONFIG = {
   attractMode: false,
   allowPhoneNumberOverride: true,
@@ -12,6 +19,7 @@ const MOCK_CONFIG = {
   eventDisplayName: "",
   menuItems: "Irish Lovers(Espresso, Whiskey),Shakerato Lovers,Blue Gin Lovers",
   sipPhoneAddress: MOCK_SIP_ADDRESSES[0],
+  languages: ["en", "de"],
 };
 
 test.describe("POST /api/admin/config validation (API-level, real server logic)", () => {
@@ -25,6 +33,7 @@ test.describe("POST /api/admin/config validation (API-level, real server logic)"
         eventName: "Not Valid!", // invalid
         eventDisplayName: "",
         menuItems: "", // invalid
+        languages: [], // invalid
       },
     });
     expect(res.status()).toBe(400);
@@ -33,6 +42,7 @@ test.describe("POST /api/admin/config validation (API-level, real server logic)"
     expect(body.errors.drinkType).toContain("coffee");
     expect(body.errors.eventName).toContain("lowercase");
     expect(body.errors.menuItems).toBe("Menu items cannot be empty.");
+    expect(body.errors.languages).toBe("Pick at least one language.");
   });
 
   test("accepts a fully valid body and does not report field errors", async ({ request }) => {
@@ -58,7 +68,7 @@ test.describe("/admin page", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ config: MOCK_CONFIG, activeCalls, sipPhoneAddresses: MOCK_SIP_ADDRESSES }),
+          body: JSON.stringify({ config: MOCK_CONFIG, activeCalls, sipPhoneAddresses: MOCK_SIP_ADDRESSES, supportedLanguages: MOCK_SUPPORTED_LANGUAGES }),
         });
       } else {
         await route.fulfill({
@@ -109,7 +119,7 @@ test.describe("/admin page", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ config: MOCK_CONFIG, activeCalls: 0, sipPhoneAddresses: MOCK_SIP_ADDRESSES }),
+          body: JSON.stringify({ config: MOCK_CONFIG, activeCalls: 0, sipPhoneAddresses: MOCK_SIP_ADDRESSES, supportedLanguages: MOCK_SUPPORTED_LANGUAGES }),
         });
       }
     });
@@ -159,5 +169,67 @@ test.describe("/admin page", () => {
 
     await expect(page.locator("#activeCallsBadge")).toBeVisible();
     await expect(page.locator("#activeCallsBadge")).toContainText("3 calls in progress");
+  });
+
+  test.describe("languages", () => {
+    test("lists every supported language, with the enabled ones checked and the first as default", async ({ page }) => {
+      await mockAdminConfigApi(page);
+      await page.goto("/admin");
+
+      await expect(page.locator("#lang-en")).toBeChecked();
+      await expect(page.locator("#lang-de")).toBeChecked();
+      await expect(page.locator("#lang-es")).not.toBeChecked();
+      await expect(page.locator("#lang-fr")).not.toBeChecked();
+      await expect(page.locator("#defaultLanguage")).toHaveValue("en");
+      await expect(page.locator("#defaultLanguage option")).toHaveText(["English", "Deutsch"]);
+    });
+
+    test("only enabled languages can be the default", async ({ page }) => {
+      await mockAdminConfigApi(page);
+      await page.goto("/admin");
+
+      await page.locator("#lang-es").check();
+      await expect(page.locator("#defaultLanguage option")).toHaveText(["English", "Deutsch", "Español"]);
+
+      // Dropping the current default moves it to the first language still enabled.
+      await page.locator("#lang-en").uncheck();
+      await expect(page.locator("#defaultLanguage option")).toHaveText(["Deutsch", "Español"]);
+      await expect(page.locator("#defaultLanguage")).toHaveValue("de");
+    });
+
+    test("shows an error and disables Apply when no language is enabled", async ({ page }) => {
+      await mockAdminConfigApi(page);
+      await page.goto("/admin");
+
+      await page.locator("#lang-en").uncheck();
+      await page.locator("#lang-de").uncheck();
+      await expect(page.locator("#languagesError")).toHaveText("Pick at least one language.");
+      await expect(page.locator("#applyBtn")).toBeDisabled();
+
+      await page.locator("#lang-fr").check();
+      await expect(page.locator("#languagesError")).toHaveText("");
+      await expect(page.locator("#applyBtn")).toBeEnabled();
+    });
+
+    test("saves the enabled languages with the chosen default first", async ({ page }) => {
+      await mockAdminConfigApi(page);
+      let savedPayload = null as Record<string, unknown> | null;
+      await page.route("**/api/admin/config", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        savedPayload = route.request().postDataJSON();
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, restarting: true }),
+        });
+      });
+      await page.goto("/admin");
+
+      await page.locator("#lang-es").check();
+      await page.locator("#defaultLanguage").selectOption("de");
+      await page.locator("#applyBtn").click();
+      await expect(page.locator("#statusMsg")).toHaveClass(/success/);
+      expect(savedPayload?.languages).toEqual(["de", "en", "es"]);
+    });
   });
 });
